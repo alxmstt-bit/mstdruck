@@ -1358,8 +1358,39 @@
 
   // ---------- Kalkulation ----------
   const STUNDENSATZ = 'mstdruck_stundensatz'; // Nur noch für die einmalige Übernahme in die Vorgaben.
+  /**
+   * DHL national, online frankiert, Privatkunden. Es gilt der jüngste Stand, dessen "ab" erreicht ist. Neue Preise: einen Stand anhängen.
+   * Je Marke: Name, Preis, Höchstmaße in cm, Höchstgewicht in kg, Haftung bis € (0 heißt ohne Sendungsverfolgung und Haftung).
+   * Quellen: dhl.de und deutschepost.de/de/a/aenderungen2027.html, gelesen am 29.12.2026. Die Kennungen prüft src/Kalkulation.js.
+   */
+  const MARKEN = [
+    { ab: '2026-01-01', marken: {
+      'paeckchen-s': ['DHL Päckchen S', 4.19, '35 x 25 x 10', 2, 0],
+      'paeckchen-m': ['DHL Päckchen M', 5.19, '60 x 30 x 15', 2, 0],
+      'paket-2': ['DHL Paket bis 2 kg', 6.19, '60 x 30 x 15', 2, 500],
+      'paket-5': ['DHL Paket bis 5 kg', 7.69, '120 x 60 x 60', 5, 500],
+      'paket-10': ['DHL Paket bis 10 kg', 10.49, '120 x 60 x 60', 10, 500],
+      'paket-20': ['DHL Paket bis 20 kg', 18.99, '120 x 60 x 60', 20, 500],
+      'paket-31': ['DHL Paket bis 31,5 kg', 23.99, '120 x 60 x 60', 31.5, 500],
+    } },
+    { ab: '2027-01-01', marken: {
+      'paeckchen-s': ['DHL Päckchen S', 4.49, '35 x 25 x 5', 1, 20],
+      'paeckchen-m': ['DHL Päckchen M', 5.19, '60 x 30 x 15', 1, 20],
+      'paket-2': ['DHL Paket bis 2 kg', 6.19, '60 x 30 x 15', 2, 500],
+      'paket-5': ['DHL Paket bis 5 kg', 7.69, '120 x 60 x 60', 5, 500],
+      'paket-10': ['DHL Paket bis 10 kg', 11.49, '120 x 60 x 60', 10, 500],
+      'paket-20': ['DHL Paket bis 20 kg', 19.99, '120 x 60 x 60', 20, 500],
+      'paket-31': ['DHL Paket bis 31,5 kg', 24.99, '120 x 60 x 60', 31.5, 500],
+    } },
+  ];
+  const MARKE_STANDARD = 'paeckchen-m';
+  /** Die heute in Deutschland gültigen Marken. Jedes Mal neu bestimmt, weil die App über den Jahreswechsel offen bleiben kann. */
+  function gueltigeMarken() {
+    const heute = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()); // JJJJ-MM-TT
+    return (MARKEN.filter((s) => s.ab <= heute).pop() || MARKEN[0]).marken;
+  }
   const neuesTeil = () => ({ name: '', material: 'PLA', sorte: '', preisKg: '', menge: '', einheit: 'g', std: '', min: '' });
-  const neueRechnung = () => ({ id: null, name: '', art: 'etsy', versand: true, teile: [neuesTeil()], stueck: '1', arbeit: '', satz: alsText(zustand.vorgaben.stundensatz), weg: 'preis', preis: '', wunsch: '', porto: '' });
+  const neueRechnung = () => ({ id: null, name: '', art: 'etsy', versand: true, marke: MARKE_STANDARD, teile: [neuesTeil()], stueck: '1', arbeit: '', satz: alsText(zustand.vorgaben.stundensatz), weg: 'preis', preis: '', wunsch: '', porto: '' });
   // Die Eingaben (rechnung) bleiben beim Wechsel der Reiter stehen. Zahlen stehen dort so, wie sie getippt wurden.
 
   /** Getippte Zahl. Leer ist null, Unlesbares NaN. "1.234" ohne Komma ist mehrdeutig und gilt deshalb als unlesbar. */
@@ -1375,7 +1406,7 @@
   let unberuehrt = true; // Solange nichts eingegeben oder geöffnet ist, folgt der Stundensatz den Vorgaben.
 
   /**
-   * Rechnet wie das Blatt "2 Kalkulation", dazu Arbeitszeit, Stückzahl und der Weg vom Wunschgewinn zum Preis.
+   * Rechnet wie das Blatt "2 Kalkulation", dazu gewählte Paketmarke, Arbeitszeit, Stückzahl und der Weg vom Wunschgewinn zum Preis.
    * Alle Beträge gelten für die ganze Bestellung, preis je Stück. fehlt: Sätze ohne Wert. falsch: unlesbare Eingaben.
    */
   function kalkuliere(r, saetze) {
@@ -1410,7 +1441,7 @@
     const posten = [
       { name: 'Filament', wert: filament * stueck, farbe: KOSTENFARBEN[0] },
       { name: 'Etsy-Gebühren', wert: 0, farbe: KOSTENFARBEN[1] },
-      { name: 'Paketmarke', wert: versand ? satz('paketmarke') : 0, farbe: KOSTENFARBEN[2] },
+      { name: 'Paketmarke', wert: versand ? gueltigeMarken()[r.marke][1] : 0, farbe: KOSTENFARBEN[2] },
       { name: 'Verpackung', wert: versand ? satz('verpackung') : 0, farbe: KOSTENFARBEN[3] },
       { name: 'Strom und Verschleiß', wert: stunden ? stunden * stueck * satz('strom') : 0, farbe: KOSTENFARBEN[4] },
       { name: 'Arbeitszeit', wert: (minuten / 60) * stundensatz, farbe: 'var(--neutral)' },
@@ -1498,9 +1529,21 @@
       return block;
     };
 
+    const markenwahl = () => {
+      const marken = gueltigeMarken();
+      const angaben = el('p', { class: 'leise' });
+      const beschreibe = () => {
+        const [, , masse, kg, haftung] = gueltigeMarken()[r.marke];
+        angaben.textContent = `Höchstens ${masse} cm, bis ${alsText(kg)} kg, ${haftung ? `mit Sendungsverfolgung, Haftung bis ${haftung} €` : 'ohne Sendungsverfolgung'}.`;
+      };
+      beschreibe();
+      return el('div', { class: 'karte marke', hidden: !r.versand }, feld('Paketmarke', auswahl(r, 'marke', Object.entries(marken).map(([id, [name, preis]]) => [id, `${name}, ${euro(preis)}`]), beschreibe)),
+        angaben, el('p', { class: 'leise' }, 'Online-Preise, Stand 29.12.2026. In der Filiale teurer.'));
+    };
     const zeichneEtsy = () => {
-      etsyFelder.replaceChildren(r.art === 'etsy' ? el('label', { class: 'haken' }, el('input', { type: 'checkbox', checked: r.versand, onchange: (e) => { r.versand = e.target.checked; zeichneWeg(); geaendert(); } }), 'mit Versand (Paketmarke und Verpackung)')
-        : el('p', { class: 'leise' }, 'Ohne Paketmarke, Verpackung und Etsy-Gebühren.'));
+      if (r.art !== 'etsy') return etsyFelder.replaceChildren(el('p', { class: 'leise' }, 'Ohne Paketmarke, Verpackung und Etsy-Gebühren.'));
+      const marke = markenwahl();
+      etsyFelder.replaceChildren(el('label', { class: 'haken' }, el('input', { type: 'checkbox', checked: r.versand, onchange: (e) => { r.versand = e.target.checked; marke.hidden = !r.versand; zeichneWeg(); geaendert(); } }), 'mit Versand (Paketmarke und Verpackung)'), marke);
     };
     const zeichneWeg = () => wegFelder.replaceChildren(el('div', { class: 'karte felder' },
       r.weg === 'preis' ? feld('Preis je Stück (€)', eingabe(r, 'preis')) : feld('Wunschgewinn gesamt (€)', eingabe(r, 'wunsch')),
@@ -1548,6 +1591,7 @@
     rechne();
     zeichneSpeicher(speicherblock, r);
     const anzeige = (s) => (s.wert === null ? 'fehlt' : s.art === 'prozent' ? s.wert.toLocaleString('de-DE', { style: 'percent', maximumFractionDigits: 2 }) : s.art === 'gramm' ? `${alsText(s.wert)} g` : euro(s.wert));
+    const benutzt = saetze.filter((s) => s.id !== 'paketmarke'); // Die Paketmarke wird oben gewählt.
     return [
       umschalter('Art der Kalkulation', 'art', [['etsy', 'Etsy-Bestellung'], ['privat', 'Privat']], () => { zeichneEtsy(); zeichneWeg(); }),
       etsyFelder,
@@ -1561,9 +1605,9 @@
       umschalter('Rechenweg', 'weg', [['preis', 'Preis → Gewinn'], ['gewinn', 'Wunschgewinn → Preis']], zeichneWeg),
       wegFelder,
       el('h2', {}, 'Ergebnis'), ausgabe,
-      klappe('Verwendete Sätze', werteliste(saetze.map((s) => [s.name, anzeige(s), '', s.geschaetzt])),
-        saetze.some((s) => s.geschaetzt) && el('p', { class: 'leise' }, el('span', { class: 'schaetzung' }, 'Gelb'), ' = Schätzung, bitte prüfen.'),
-        el('p', { class: 'leise' }, 'Aus deiner Produktübersicht, Blätter "2 Kalkulation" und "1 Produktdaten". Etsys Prozente gelten für Preis und Versand vom Käufer, die Einstellgebühr je Stück. Etsy Ads sind nicht enthalten.')),
+      klappe('Verwendete Sätze', werteliste(benutzt.map((s) => [s.name, anzeige(s), '', s.geschaetzt])),
+        benutzt.some((s) => s.geschaetzt) && el('p', { class: 'leise' }, el('span', { class: 'schaetzung' }, 'Gelb'), ' = Schätzung, bitte prüfen.'),
+        el('p', { class: 'leise' }, 'Aus deiner Produktübersicht, Blätter "2 Kalkulation" und "1 Produktdaten". Etsys Prozente gelten für Preis und Versand vom Käufer, die Einstellgebühr je Stück. Die Paketmarke wählst du oben. Etsy Ads sind nicht enthalten.')),
       el('h2', {}, 'Speichern'), speicherblock,
       sicherKnopf('Neue Kalkulation', 'Eingaben verwerfen?', leeren, () => ungespeichert),
       el('div', { class: 'abstand' }, wege(REITER.find((x) => x.id === 'kostenrechner'))),
@@ -1599,7 +1643,7 @@
       const titel = r.name.trim();
       if (!titel) { status.textContent = 'Bitte gib zuerst einen Namen ein.'; return name.focus(); }
       const n = (text) => zahl(text);
-      const werte = { name: titel, art: r.art, versand: r.versand, weg: r.weg, stueck: n(r.stueck), arbeit: n(r.arbeit), satz: n(r.satz), preis: n(r.preis), wunsch: n(r.wunsch), porto: n(r.porto),
+      const werte = { name: titel, art: r.art, versand: r.versand, marke: r.marke, weg: r.weg, stueck: n(r.stueck), arbeit: n(r.arbeit), satz: n(r.satz), preis: n(r.preis), wunsch: n(r.wunsch), porto: n(r.porto),
         teile: r.teile.map((t) => ({ ...t, preisKg: n(t.preisKg), menge: n(t.menge), std: n(t.std), min: n(t.min) })) };
       // JSON macht aus NaN ein leeres Feld. Eine unlesbare Zahl darf aber nicht still verloren gehen.
       if ([werte, ...werte.teile].some((o) => Object.values(o).some(Number.isNaN))) { status.textContent = 'Nicht gespeichert: Eine Zahl ist nicht lesbar. Bitte prüfe die Felder mit rotem Rand.'; return; }
@@ -1608,7 +1652,7 @@
       if (!await sende(knopf, 'kalkulationSpeichern', { id: vorhanden ? vorhanden.id : null, eingabe: werte }, `"${titel}" ist gespeichert.`)) ungespeichert = true;
     }, () => Boolean(gleich()));
     const oeffne = (k) => {
-      rechnung = { ...neueRechnung(), name: k.name, art: k.art, versand: k.versand, weg: k.weg, stueck: alsText(k.stueck), arbeit: alsText(k.arbeit), satz: alsText(k.satz), preis: alsText(k.preis), wunsch: alsText(k.wunsch), porto: alsText(k.porto),
+      rechnung = { ...neueRechnung(), name: k.name, art: k.art, versand: k.versand, marke: k.marke in gueltigeMarken() ? k.marke : MARKE_STANDARD, weg: k.weg, stueck: alsText(k.stueck), arbeit: alsText(k.arbeit), satz: alsText(k.satz), preis: alsText(k.preis), wunsch: alsText(k.wunsch), porto: alsText(k.porto),
         teile: k.teile.map((t) => ({ ...t, preisKg: alsText(t.preisKg), menge: alsText(t.menge), std: alsText(t.std), min: alsText(t.min) })) };
       ungespeichert = false;
       unberuehrt = false;

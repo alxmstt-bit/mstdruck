@@ -264,6 +264,7 @@ label.knopf:focus-within { outline: 2px solid var(--einnahmen); outline-offset: 
 .gespeichert > div { flex: 1 1 100%; overflow-wrap: anywhere; }
 .gespeichert small { display: block; color: var(--leise); font-size: 13px; }
 .gespeichert .knopf { flex: 1; padding: 0 8px; }
+.marke p { margin: 6px 0 0; }
 /* Einstellungen */
 .quartal .stand { margin: 2px 0 6px; font-weight: 600; font-size: 15px; }
 .quartal p { margin: 6px 0 0; }
