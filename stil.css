@@ -64,9 +64,25 @@ a.knopf { display: inline-flex; align-items: center; text-decoration: none; }
 .artikel div { min-width: 0; overflow-wrap: anywhere; }
 .artikel small { display: block; color: var(--leise); font-size: 13px; }
 
-.gewinn b { font-size: 32px; line-height: 1.2; }
-.gewinn dl { margin-top: 8px; }
-.gewinn .hinweis { margin: 10px 0 0; }
+/* Übersicht, laufender Monat: Farben aus dem Banner */
+.haupt { margin-bottom: 12px; border-radius: 14px; background: var(--text); color: #fff; overflow: hidden; }
+.spitze { display: grid; grid-template-columns: 1.5fr 1fr; }
+.spitze > div { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; min-width: 0; padding: 14px; }
+.spitze > div + div { border-left: 1px solid #57524a; }
+.spitze span { font-size: 13px; line-height: 1.3; color: var(--banner); }
+.spitze b { font-size: clamp(25px, 8vw, 38px); line-height: 1.15; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.haupt details { margin: 0; border: 0; border-top: 1px solid #57524a; border-radius: 0; background: none; }
+.haupt summary { align-items: center; font-size: 14px; color: var(--banner); cursor: pointer; }
+.haupt summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: -4px 4px 0 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.haupt details[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
+.haupt summary:focus-visible { outline-color: var(--banner); outline-offset: -3px; }
+.haupt dl div { border-color: #45413a; }
+.haupt dt { color: var(--banner); }
+.werte { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.werte > div { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; padding: 9px 12px; border-radius: 10px; background: var(--banner); }
+.werte span { font-size: 13px; line-height: 1.3; }
+.werte b { font-size: 19px; overflow-wrap: anywhere; }
+.werte b.klein { font-size: 15px; font-weight: 500; line-height: 27px; }
 
 .umschalter { display: flex; gap: 6px; overflow-x: auto; margin: 0 -16px 14px; padding: 2px 16px; scrollbar-width: none; }
 .umschalter button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--linie); border-radius: 22px; background: var(--flaeche); }

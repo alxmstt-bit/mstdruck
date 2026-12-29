@@ -169,69 +169,88 @@
     return new Date(jahr, monat - 1, 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
   };
 
-  /** Vorläufiger Gewinn des laufenden Monats. Ohne Etsy-Verbindung bleibt der Platz leer, der Etsy-Block erklärt den Rest. */
-  function gewinnBlock() {
-    const block = el('div', {}, el('p', { class: 'leise' }, 'Gewinn wird berechnet …'));
-    hole('gewinn').then((d) => {
-      if (d.status !== 'ok') return block.replaceChildren();
-      const ab = (z) => euro(z ? -z : 0);
-      const quelle = d.ausBuchhaltung && 'laut Buchhaltung, evtl. unvollständig';
-      block.replaceChildren(el('div', { class: 'karte gewinn' },
-        el('div', { class: 'leise' }, `Gewinn diesen Monat (vorläufig) · ${monatsname(d.monat)}`),
-        el('b', {}, euro(d.gewinn)),
-        werteliste([
-          ['Etsy-Einnahmen', euro(d.einnahmen)],
-          ...(d.aeltereErstattungen ? [['Erstattungen zu älteren Bestellungen', ab(d.aeltereErstattungen)]] : []),
-          ['Etsy-Gebühren', ab(d.gebuehren), quelle],
-          ['Etsy Ads', ab(d.ads), quelle],
-          ...d.uebrige.map((p) => [p.name, ab(p.betrag)]),
-          ['Anschaffungen', ab(d.anschaffungen)],
-        ]),
-        d.umsatzsteuer > 0 && el('p', { class: 'hinweis' }, `Nicht abgezogen: 19 % Umsatzsteuer auf Etsy-Gebühren und Ads, geschätzt ${euro(d.umsatzsteuer)} (§13b).`),
-        d.unbekannt.length > 0 && el('p', { class: 'hinweis' }, `Nicht berücksichtigt, unbekannte Etsy-Buchungsart: ${d.unbekannt.join(', ')}.`)));
-    }).catch((f) => block.replaceChildren(el('div', { class: 'karte fehler' },
-      el('p', {}, 'Der Monatsgewinn konnte nicht berechnet werden.'), el('p', { class: 'leise' }, f.message || String(f)))));
-    return block;
-  }
-
-  /** Lädt für sich, damit die Buchhaltung auch ohne Etsy erscheint. */
-  function etsyBlock() {
-    const block = el('div', {}, el('p', { class: 'leise' }, 'Etsy wird geladen …'));
-    hole('etsyKennzahlen').then((d) => {
-      const einrichtung = etsyEinrichtung(d);
-      if (einrichtung) return block.replaceChildren(el('h2', {}, 'Etsy'), einrichtung);
-      block.replaceChildren(el('h2', {}, `Etsy im ${monatsname(d.monat)}`),
-        el('div', { class: 'kacheln' }, kachel('Offene Bestellungen (noch nicht versendet)', ganz(d.offen), ' gross'),
-          kachel('Bestellungen', ganz(d.bestellungen)),
-          kachel('Einnahmen', d.einnahmen.length ? d.einnahmen.map((e) => geld(e.betrag, e.waehrung)).join(' + ') : euro(0))),
-        el('p', { class: 'leise' }, 'Einnahmen mit Versand, abzüglich Erstattungen, vor Etsy-Gebühren.'));
-    }).catch((f) => block.replaceChildren(el('h2', {}, 'Etsy'),
-      el('div', { class: 'karte fehler' }, el('p', {}, 'Etsy konnte nicht geladen werden.'), el('p', { class: 'leise' }, f.message || String(f)))));
-    return block;
-  }
-
-  /** Etsy Ads im laufenden Monat, mit denselben Zahlen wie die Gewinn-Karte. */
-  function adsBlock() {
+  /** Laufender Monat: oben Gewinn und offene Bestellungen, darunter Etsy, Besucher und Ads. Beide Abrufe laufen unabhängig. */
+  function monatsBlock() {
     const block = el('div');
-    const zeichne = () => hole('gewinn').then((d) => {
-      if (d.status !== 'ok') return block.replaceChildren();
-      const { anzeigen, klicks, stand } = d.statistik;
-      const kosten = d.offsiteAds === null ? d.ads : d.ads - d.offsiteAds;
-      block.replaceChildren(...[el('h2', {}, `Etsy Ads im ${monatsname(d.monat)}`),
-        el('div', { class: 'kacheln' },
-          kachel('Ads-Kosten', euro(d.ads)), kachel('Anteil am Umsatz', prozent(d.ads, d.einnahmen)),
-          kachel('Umsatz je 1 € Ads (gesamter Umsatz)', d.ads > 0 ? euro(d.einnahmen / d.ads) : '–'),
-          kachel('Gewinn nach Ads (vorläufig)', euro(d.gewinn)),
-          anzeigen !== null && klicks !== null && kachel('Klickrate', prozentGenau(klicks, anzeigen)),
-          klicks > 0 && kachel('Kosten je Klick', euro(kosten / klicks))),
-        d.ausBuchhaltung && el('p', { class: 'hinweis' }, 'Ads-Kosten laut Buchhaltung, evtl. unvollständig.'),
-        el('p', { class: 'leise' }, 'Der Umsatz enthält alle Verkäufe, nicht nur die durch Anzeigen. Der Gewinn ist derselbe wie ganz oben, die Ads sind darin schon abgezogen.'),
-        klicks !== null || anzeigen !== null
-          ? el('p', { class: 'leise' }, `Anzeigen und Klicks: Stand ${stand}. Die Kosten laufen täglich weiter.${d.offsiteAds > 0 ? ' Kosten je Klick ohne Offsite Ads.' : ''}`)
-          : el('p', { class: 'leise' }, 'Für Klickrate und Kosten je Klick unten bei "Besucher" Anzeigen und Klicks eintragen.')].filter(Boolean));
-    }).catch(() => block.replaceChildren()); // Den Fehler zeigt schon die Gewinn-Karte.
+    const stand = {};
+    const zeichne = () => {
+      const aufgeklappt = Boolean(block.querySelector('details[open]'));
+      block.replaceChildren(...monatsansicht(stand, aufgeklappt).filter(Boolean));
+    };
+    const lade = (name, teil) => hole(teil).then((d) => { stand[name] = d; }, (f) => { stand[name] = { fehler: f.message || String(f) }; }).then(zeichne);
     zeichne();
+    lade('gewinn', 'gewinn');
+    lade('etsy', 'etsyKennzahlen');
     return { block, zeichne };
+  }
+
+  /** stand.gewinn und stand.etsy fehlen beim Laden, haben "fehler" oder die Daten samt status. */
+  function monatsansicht({ gewinn, etsy }, aufgeklappt) {
+    const einrichtung = [etsy, gewinn].filter((d) => d && !d.fehler).map(etsyEinrichtung).find(Boolean);
+    if (einrichtung) return [el('h2', {}, 'Etsy'), einrichtung];
+    const g = gewinn && !gewinn.fehler ? gewinn : null;
+    const e = etsy && !etsy.fehler ? etsy : null;
+    const oder = (quelle, d, wert) => (d ? wert(d) : quelle ? '–' : '…');
+    const monat = (g || e) && monatsname((g || e).monat);
+    const fehlerkarte = (d, text) => d && d.fehler && el('div', { class: 'karte fehler' }, el('p', {}, text), el('p', { class: 'leise' }, d.fehler));
+    const besuche = g && g.statistik.besuche;
+    return [
+      el('div', { class: 'haupt' },
+        el('div', { class: 'spitze' },
+          el('div', {}, el('span', {}, `Gewinn diesen Monat (vorläufig)${g ? ` · ${monatsname(g.monat)}` : ''}`), el('b', {}, oder(gewinn, g, (d) => euro(d.gewinn)))),
+          el('div', {}, el('span', {}, 'Offene Bestellungen (noch nicht versendet)'), el('b', {}, oder(etsy, e, (d) => ganz(d.offen))))),
+        g && gewinnDetails(g, aufgeklappt)),
+      g && g.umsatzsteuer > 0 && el('p', { class: 'hinweis' }, `Nicht abgezogen: 19 % Umsatzsteuer auf Etsy-Gebühren und Ads, geschätzt ${euro(g.umsatzsteuer)} (§13b).`),
+      g && g.unbekannt.length > 0 && el('p', { class: 'hinweis' }, `Nicht berücksichtigt, unbekannte Etsy-Buchungsart: ${g.unbekannt.join(', ')}.`),
+      fehlerkarte(gewinn, 'Der Monatsgewinn konnte nicht berechnet werden.'),
+      fehlerkarte(etsy, 'Etsy konnte nicht geladen werden.'),
+      el('h2', {}, monat ? `Etsy im ${monat}` : 'Etsy in diesem Monat'),
+      el('div', { class: 'werte' },
+        wertfeld('Bestellungen', oder(etsy, e, (d) => ganz(d.bestellungen))),
+        wertfeld('Einnahmen', oder(etsy, e, (d) => (d.einnahmen.length ? d.einnahmen.map((x) => geld(x.betrag, x.waehrung)).join(' + ') : euro(0)))),
+        wertfeld('Besuche', oder(gewinn, g, () => (besuche === null ? 'nicht eingetragen' : ganz(besuche))), g && besuche === null),
+        wertfeld('Kaufquote', g && e ? prozent(e.bestellungen, besuche) : oder(gewinn && etsy, null))),
+      el('p', { class: 'leise' }, 'Einnahmen mit Versand, abzüglich Erstattungen, vor Etsy-Gebühren.'),
+      ...(g ? adsKarte(g) : []),
+    ];
+  }
+
+  const wertfeld = (name, wert, klein) => el('div', {}, el('span', {}, name), el('b', { class: klein ? 'klein' : null }, wert));
+
+  /** Zusammensetzung des Monatsgewinns, aufklappbar. */
+  function gewinnDetails(d, offen) {
+    const ab = (z) => euro(z ? -z : 0);
+    const quelle = d.ausBuchhaltung && 'laut Buchhaltung, evtl. unvollständig';
+    return el('details', { open: offen },
+      el('summary', {}, `So setzt sich der Gewinn zusammen${d.ausBuchhaltung ? ' (evtl. unvollständig)' : ''}`),
+      werteliste([
+        ['Etsy-Einnahmen', euro(d.einnahmen)],
+        ...(d.aeltereErstattungen ? [['Erstattungen zu älteren Bestellungen', ab(d.aeltereErstattungen)]] : []),
+        ['Etsy-Gebühren', ab(d.gebuehren), quelle],
+        ['Etsy Ads', ab(d.ads), quelle],
+        ...d.uebrige.map((p) => [p.name, ab(p.betrag)]),
+        ['Anschaffungen', ab(d.anschaffungen)],
+      ]));
+  }
+
+  /** Etsy Ads im laufenden Monat, mit denselben Zahlen wie der Gewinn ganz oben. */
+  function adsKarte(d) {
+    const { anzeigen, klicks, stand } = d.statistik;
+    const kosten = d.offsiteAds === null ? d.ads : d.ads - d.offsiteAds;
+    return [
+      el('h2', {}, `Etsy Ads im ${monatsname(d.monat)}`),
+      el('div', { class: 'werte' },
+        wertfeld('Ads-Kosten', euro(d.ads)), wertfeld('Anteil am Umsatz', prozent(d.ads, d.einnahmen)),
+        wertfeld('Umsatz je 1 € Ads (gesamter Umsatz)', d.ads > 0 ? euro(d.einnahmen / d.ads) : '–'),
+        wertfeld('Gewinn nach Ads (vorläufig)', euro(d.gewinn)),
+        anzeigen !== null && klicks !== null && wertfeld('Klickrate', prozentGenau(klicks, anzeigen)),
+        klicks > 0 && wertfeld('Kosten je Klick', euro(kosten / klicks))),
+      d.ausBuchhaltung && el('p', { class: 'hinweis' }, 'Ads-Kosten laut Buchhaltung, evtl. unvollständig.'),
+      el('p', { class: 'leise' }, 'Der Umsatz enthält alle Verkäufe, nicht nur die durch Anzeigen. Der Gewinn ist derselbe wie ganz oben, die Ads sind darin schon abgezogen.'),
+      klicks !== null || anzeigen !== null
+        ? el('p', { class: 'leise' }, `Anzeigen und Klicks: Stand ${stand}. Die Kosten laufen täglich weiter.${d.offsiteAds > 0 ? ' Kosten je Klick ohne Offsite Ads.' : ''}`)
+        : el('p', { class: 'leise' }, 'Für Klickrate und Kosten je Klick unten bei "Besucher" Anzeigen und Klicks eintragen.'),
+    ];
   }
 
   /** Besuche je Monat: Kennzahlen, Verlauf und Eingabe. */
@@ -320,15 +339,13 @@
     },
 
     uebersicht(d) {
-      const ads = adsBlock();
-      const besucher = besucherBlock(d.jahr, async (monat, werte) => {
+      const monat = monatsBlock();
+      const besucher = besucherBlock(d.jahr, async (jahrMonat, werte) => {
         const g = await hole('gewinn').catch(() => ({}));
-        if (g.monat === monat) { g.statistik = werte; ads.zeichne(); }
+        if (g.monat === jahrMonat) { g.statistik = werte; monat.zeichne(); }
       });
       return [
-        gewinnBlock(),
-        etsyBlock(),
-        ads.block,
+        monat.block,
         el('h2', {}, `Buchhaltung ${d.jahr}`),
         el('div', { class: 'kacheln' },
           kachel(`Gewinn ${d.jahr} laut Buchhaltung`, euro(d.gewinn), ' gross'),
@@ -479,7 +496,7 @@
     ausgaben: { id: 'ausgaben', name: 'Ausgaben', farbe: 'var(--ausgaben)' },
     ads: { id: 'ads', name: 'Etsy Ads', farbe: 'var(--ads)' },
     gewinn: { id: 'gewinn', name: 'Gewinn', farbe: 'var(--gewinn)' },
-    besuche: { id: 'besuche', name: 'Besuche', farbe: 'var(--einnahmen)' },
+    besuche: { id: 'besuche', name: 'Besuche', farbe: 'var(--text)' },
   };
   const monatsdiagramm = (monate, balken, linie) => diagramm(monate, balken, linie, (n) => n.slice(0, 1));
   const produktdiagramm = (produkte) => diagramm(produkte, [
