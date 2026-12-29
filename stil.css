@@ -76,6 +76,13 @@ a.knopf { display: inline-flex; align-items: center; text-decoration: none; }
 .haupt summary:focus-visible { outline-color: var(--banner); outline-offset: -3px; }
 .haupt dl div { border-color: #45413a; }
 .haupt dt { color: var(--banner); }
+.monatszeile { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.monatszeile h2 { flex: none; margin: 0; }
+.monatszeile select { flex: 1; min-width: 0; height: 44px; padding: 0 10px; font-size: 17px; font-weight: 700; text-overflow: ellipsis; border: 1px solid #8d877c; border-radius: 10px; background: var(--flaeche); }
+.monatszeile button { flex: none; width: 44px; height: 44px; padding: 10px; border: 0; border-radius: 10px; background: var(--banner); }
+.monatszeile button:disabled { opacity: .4; cursor: default; }
+.monatszeile svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 359px) { .monatszeile { flex-wrap: wrap; } .monatszeile h2 { width: 100%; } }
 .werte { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .werte > div { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; padding: 9px 12px; border-radius: 10px; background: var(--banner); }
 .werte span { font-size: 13px; line-height: 1.3; }
