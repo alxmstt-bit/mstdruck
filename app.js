@@ -7,15 +7,16 @@
   const REITER = [
     { id: 'uebersicht', titel: 'Übersicht', kurz: 'Übersicht', icon: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z' },
     { id: 'buchhaltung', titel: 'Buchhaltung', kurz: 'Buch\u00adhaltung', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
-      seiten: [['gesamtjahr', 'Gesamtjahr'], ['buchungen', 'Buchungen'], ['monate', 'Monatsübersicht']] },
+      deckblatt: 'gesamtjahr', seiten: [['buchungen', 'Buchungen'], ['monate', 'Monate'], ['ausgaben', 'Auswertung']] },
     { id: 'produktuebersicht', titel: 'Produktübersicht', kurz: 'Produkt\u00adübersicht', icon: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
       seiten: [['produktdaten', '1 Produktdaten'], ['kalkulation', '2 Kalkulation'], ['auswertung', '3 Auswertung mit Etsy Ads'], ['diagramm', '4 Diagramm']] },
     { id: 'produkte', titel: 'Produkte', kurz: 'Produkte', icon: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9' },
     { id: 'deckungsbeitrag', titel: 'Kalkulation', kurz: 'Kalku\u00adlation', icon: 'M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01' },
     { id: 'einstellungen', titel: 'Einstellungen', kurz: 'Einstel\u00adlungen', icon: 'M3 7h9M18 7h3M3 17h3M12 17h9M12 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0' },
   ];
+  const OHNE_FILTER = { monat: '', art: '', suche: '' };
   // monat und laufend: "JJJJ-MM", der gewählte und der aktuelle Monat. jahre: aufsteigend.
-  const zustand = { reiter: 'uebersicht', jahre: [], jahr: null, monat: null, laufend: null, seite: { buchhaltung: 'gesamtjahr', produktuebersicht: 'produktdaten' }, filter: { monat: '', art: '' } };
+  const zustand = { reiter: 'uebersicht', jahre: [], jahr: null, monat: null, laufend: null, seite: { buchhaltung: 'gesamtjahr', produktuebersicht: 'produktdaten' }, filter: OHNE_FILTER };
   const speicher = new Map();
   const inhalt = document.getElementById('inhalt');
   let auftrag = 0;
@@ -66,7 +67,7 @@
   }
   const OHNE_JAHR = ['produkte', 'artikelaufrufe', 'versand', 'bewertungen', 'belege'];
   // Ansichten, die anders heißen als ihr Abruf. null: Die Ansicht lädt selbst oder braucht keine Daten.
-  const ABRUF = { uebersicht: null, einstellungen: null, gesamtjahr: 'uebersicht' };
+  const ABRUF = { uebersicht: null, einstellungen: null, gesamtjahr: 'uebersicht', ausgaben: 'buchungen' };
   /** jahrMonat ("JJJJ-MM") nur für Werte eines Monats, sonst gilt das genannte oder das gewählte Jahr. */
   async function hole(teil, jahrMonat, nurJahr) {
     const [jahr, monat] = jahrMonat ? jahrMonat.split('-').map(Number) : [nurJahr || zustand.jahr];
@@ -102,16 +103,19 @@
   function waehleJahr(jahr) {
     oeffneMenue(false);
     if (jahr === zustand.jahr) return;
+    wechsleJahr(jahr);
+    zeige();
+  }
+  function wechsleJahr(jahr) {
     setzeJahr(jahr);
     // Der Monat in der Übersicht folgt dem Jahr. Hat es noch nicht begonnen, bleibt er stehen.
     if (jahr === jahrVon(zustand.laufend)) zustand.monat = zustand.laufend;
     else if (jahr < jahrVon(zustand.laufend)) zustand.monat = `${jahr}-12`;
-    zeige();
   }
   const jahrVon = (jahrMonat) => Number(jahrMonat.slice(0, 4));
   function setzeJahr(jahr) {
     zustand.jahr = jahr;
-    zustand.filter = { monat: '', art: '' };
+    zustand.filter = OHNE_FILTER;
     markiereJahr();
   }
 
@@ -134,15 +138,18 @@
     if (geladenAm !== tagesdatum()) {
       gesehen = Number(localStorage.getItem(GESEHEN));
       aktualisiere();
-    } else if (Date.now() - belegeGeprueft > 60000) pruefeBelege();
+    } else if (Date.now() - belegeGeprueft > 60000) {
+      for (const name of speicher.keys()) if (name.startsWith('buchungen')) speicher.delete(name); // Sonst passt die Liste nicht zum neuen Hinweis.
+      pruefeBelege();
+    }
   });
 
   const navigation = document.getElementById('reiter');
-  REITER.forEach((r) => navigation.append(el('button', { type: 'button', 'data-id': r.id, onclick: () => { zustand.reiter = r.id; zeige(); } },
+  REITER.forEach((r) => navigation.append(el('button', { type: 'button', 'data-id': r.id, onclick: () => { zustand.reiter = r.id; if (r.deckblatt) zustand.seite[r.id] = r.deckblatt; zeige(); } },
     svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: r.icon })), r.kurz)));
 
   // ---------- Fehlende Belege ----------
-  const belegHinweis = el('div'); // Steht oben in jeder Ansicht der Buchhaltung und wird unabhängig von ihr erneuert.
+  const belegHinweis = el('div'); // Steht auf dem Deckblatt der Buchhaltung und wird unabhängig von ihm erneuert.
   let belegeGeprueft = 0;
   /** Prüft beim Start, beim Neuladen und bei der Rückkehr in die App. Setzt Hinweis und Ausrufezeichen. */
   function pruefeBelege() {
@@ -154,13 +161,33 @@
       knopf.classList.toggle('achtung', n > 0);
       if (n) knopf.setAttribute('aria-label', `Buchhaltung, ${n} ohne Beleg`);
       else knopf.removeAttribute('aria-label');
-      const details = belegHinweis.querySelector('details');
-      belegHinweis.replaceChildren(...(n ? [el('details', { class: 'belege', open: details && details.open },
-        el('summary', {}, el('span', {}, `${n === 1 ? '1 Buchung' : `${n} Buchungen`} ohne Beleg`)),
-        el('ul', {}, buchungen.map((b) => el('li', {}, el('div', {}, b.beschreibung || b.kategorie, el('small', {}, [b.datum || 'ohne Datum', b.kategorie, b.nr].filter(Boolean).join(' · '))),
-          el('b', {}, b.betrag === null ? '–' : (b.typ === 'Einnahme' ? '+' : '−') + euro(b.betrag))))),
-        el('p', { class: 'leise' }, `Geprüft: ${jahre.join(' und ')}. Trage den Beleg in der Tabelle ein, dann verschwindet der Hinweis von selbst.`))] : []));
+      belegHinweis.replaceChildren(...jahre.map((j) => [j, buchungen.filter((b) => b.jahr === j).length]).filter(([, anzahl]) => anzahl).map(([j, anzahl]) =>
+        el('button', { class: 'belege', type: 'button', onclick: () => {
+          if (j !== zustand.jahr) wechsleJahr(j);
+          oeffneSeite('buchungen', { art: 'fehlt' });
+        } }, el('span', {}, `${anzahl === 1 ? '1 Buchung' : `${anzahl} Buchungen`} ${j} ohne Beleg`))));
     }).catch(() => belegHinweis.replaceChildren(el('p', { class: 'leise' }, 'Fehlende Belege konnten gerade nicht geprüft werden.')));
+  }
+
+  /** Unterseite der Buchhaltung öffnen, Buchungen ohne Angabe ungefiltert. */
+  function oeffneSeite(seite, filter) {
+    zustand.seite.buchhaltung = seite;
+    zustand.filter = { ...OHNE_FILTER, ...filter };
+    zeige();
+  }
+  const SEITENICON = {
+    buchungen: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+    monate: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
+    ausgaben: 'M4 6h15M4 12h10M4 18h6',
+  };
+  /** Deckblatt: Kacheln zu den Unterseiten. Unterseite: Weg zurück und ihr Name. */
+  function buchhaltungskopf(reiter, teil) {
+    if (teil !== reiter.deckblatt) {
+      return el('div', { class: 'seitenkopf' }, el('button', { type: 'button', onclick: () => oeffneSeite(reiter.deckblatt) }, '‹ Buchhaltung'),
+        el('h2', {}, `${reiter.seiten.find(([id]) => id === teil)[1]} ${zustand.jahr}`));
+    }
+    return el('div', {}, el('div', { class: 'wege' }, reiter.seiten.map(([id, name]) => el('button', { type: 'button', onclick: () => oeffneSeite(id) },
+      svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: SEITENICON[id] })), name))), belegHinweis);
   }
 
   async function zeige() {
@@ -174,10 +201,10 @@
     window.scrollTo(0, 0);
 
     const teil = reiter.seiten ? zustand.seite[reiter.id] : reiter.id;
-    const kopf = reiter.seiten ? el('div', { class: 'umschalter' }, reiter.seiten.map(([id, name]) =>
+    const kopf = reiter.deckblatt ? buchhaltungskopf(reiter, teil) : reiter.seiten ? el('div', { class: 'umschalter' }, reiter.seiten.map(([id, name]) =>
       el('button', { type: 'button', 'aria-pressed': String(id === teil), onclick: () => { zustand.seite[reiter.id] = id; zeige(); } }, name))) : null;
     const setze = (...teile) => {
-      inhalt.replaceChildren(...[reiter.id === 'buchhaltung' && belegHinweis, kopf, ...teile].filter(Boolean));
+      inhalt.replaceChildren(...[kopf, ...teile].filter(Boolean));
       const aktiv = kopf && kopf.querySelector('[aria-pressed="true"]');
       if (aktiv) kopf.scrollLeft = aktiv.offsetLeft - 16;
     };
@@ -196,7 +223,8 @@
   }
 
   // ---------- Ansichten ----------
-  const kachel = (name, wert, zusatz) => el('div', { class: 'kachel' + (zusatz || '') }, el('span', {}, name), el('b', {}, wert));
+  const kachel = (name, wert, zusatz, farbe) => el('div', { class: 'kachel' + (zusatz || '') }, el('span', {}, name), el('b', { class: farbe }, wert));
+  const vorzeichen = (z) => (z > 0 ? 'plus' : z < 0 ? 'minus' : null);
   const jahreshinweis = (d) => d.jahr !== zustand.jahr &&
     el('p', { class: 'hinweis' }, `Für ${zustand.jahr} gibt es dieses Blatt noch nicht. Du siehst die Werte von ${d.jahr}.`);
 
@@ -227,6 +255,20 @@
     return new Date(jahr, monat - 1, 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
   };
 
+  /** Wischbare Leiste. eintraege: { wert, text, klein, name }. zentriere wirkt erst, wenn sie sichtbar in der Seite steht. */
+  function monatsleiste(eintraege, waehle) {
+    const leiste = el('div', { class: 'leiste', role: 'group', 'aria-label': 'Monat wählen' }, eintraege.map((x) =>
+      el('button', { type: 'button', 'data-monat': x.wert, 'aria-label': x.name, onclick: () => waehle(x.wert) }, x.text, el('small', {}, x.klein))));
+    return {
+      leiste,
+      markiere: (wert) => leiste.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.monat === wert))),
+      zentriere: () => {
+        const aktiv = leiste.querySelector('[aria-pressed="true"]');
+        leiste.scrollLeft = aktiv.offsetLeft - (leiste.clientWidth - aktiv.offsetWidth) / 2;
+      },
+    };
+  }
+
   /** Überschrift "Etsy im …" mit Pfeilen. Tippen auf den Monat blendet darunter die Monatsleiste ein. */
   function monatszeile(wechsle) {
     const alle = [];
@@ -234,18 +276,14 @@
     let gewaehlt;
     const name = el('span');
     const knopf = el('button', { class: 'monat', type: 'button', 'aria-expanded': 'false', onclick: () => oeffne(leiste.hidden) }, name);
-    const leiste = el('div', { class: 'leiste', role: 'group', 'aria-label': 'Monat wählen', hidden: true }, alle.map((x) =>
-      el('button', { type: 'button', 'data-monat': x, 'aria-label': monatsname(x), onclick: () => { oeffne(false); if (x !== gewaehlt) waehle(x); } },
-        MONATE[Number(x.slice(5)) - 1].slice(0, 3), el('small', {}, x.slice(0, 4)))));
+    const { leiste, markiere, zentriere } = monatsleiste(alle.map((x) => ({ wert: x, text: MONATE[Number(x.slice(5)) - 1].slice(0, 3), klein: x.slice(0, 4), name: monatsname(x) })),
+      (x) => { oeffne(false); if (x !== gewaehlt) waehle(x); });
+    leiste.hidden = true;
     const schicht = el('div', { class: 'schicht', hidden: true, onclick: () => oeffne(false) }); // Fängt das Tippen daneben ab.
-    const zeigeGewaehlten = () => {
-      const aktiv = leiste.querySelector('[aria-pressed="true"]');
-      leiste.scrollLeft = aktiv.offsetLeft - (leiste.clientWidth - aktiv.offsetWidth) / 2;
-    };
     const oeffne = (offen) => {
       leiste.hidden = schicht.hidden = !offen;
       knopf.setAttribute('aria-expanded', String(offen));
-      if (offen) zeigeGewaehlten();
+      if (offen) zentriere();
     };
     const pfeil = (richtung, text, pfad) => el('button', { type: 'button', 'aria-label': text, onclick: () => waehle(alle[alle.indexOf(gewaehlt) + richtung]) },
       svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: pfad })));
@@ -254,10 +292,10 @@
     const setze = (x) => {
       gewaehlt = x;
       name.textContent = monatsname(x);
-      leiste.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.monat === x)));
+      markiere(x);
       frueher.disabled = x === alle[0];
       spaeter.disabled = x === alle[alle.length - 1];
-      if (!leiste.hidden) zeigeGewaehlten();
+      if (!leiste.hidden) zentriere();
     };
     const waehle = (x) => { setze(x); wechsle(x); };
     setze(zustand.monat);
@@ -508,8 +546,8 @@
     gesamtjahr(d) {
       return [
         el('h2', {}, `Buchhaltung ${d.jahr}`),
-        el('div', { class: 'kacheln' },
-          kachel(`Gewinn ${d.jahr} laut Buchhaltung`, euro(d.gewinn), ' gross'),
+        el('div', { class: 'kacheln bilanz' },
+          kachel(`${d.gewinn < 0 ? 'Verlust' : 'Gewinn'} ${d.jahr} laut Buchhaltung`, euro(d.gewinn), ' gross', vorzeichen(d.gewinn)),
           kachel('Einnahmen', euro(d.einnahmen)), kachel('Ausgaben', euro(d.ausgaben)),
           kachel('Bestellungen', ganz(d.bestellungen)),
           kachel('Ø je Bestellung', d.bestellungen ? euro(d.einnahmen / d.bestellungen) : '–'),
@@ -521,45 +559,76 @@
     },
 
     buchungen(d) {
+      if (!d.buchungen.length) return [el('div', { class: 'karte' }, `In der Buchhaltung ${d.jahr} gibt es noch keine Buchungen.`)];
       const liste = el('div');
-      const summe = el('p', { class: 'leise', role: 'status' });
-      const fehlt = (b) => !b.beleg;
-      const wahl = (schluessel, name, optionen) => {
-        const s = el('select', { 'aria-label': name, onchange: () => { zustand.filter[schluessel] = s.value; filtere(); } },
-          optionen.map(([wert, text]) => el('option', { value: wert }, text)));
-        s.value = zustand.filter[schluessel];
-        return s;
-      };
+      const summe = el('div', { role: 'status' });
+      const setze = (werte) => { zustand.filter = { ...zustand.filter, ...werte }; filtere(); };
+      const suche = el('input', { class: 'suche', type: 'search', 'aria-label': 'Buchungen durchsuchen', placeholder: 'Suchen …', autocomplete: 'off', enterkeyhint: 'search',
+        oninput: () => setze({ suche: suche.value }), onkeydown: (e) => { if (e.key === 'Enter') suche.blur(); } });
+      suche.value = zustand.filter.suche;
+      const { leiste, markiere, zentriere } = monatsleiste([{ wert: '', text: 'Alle', klein: d.jahr, name: 'Alle Monate' },
+        ...MONATE.map((n, i) => ({ wert: String(i + 1), text: n.slice(0, 3), klein: d.jahr, name: n }))], (monat) => { setze({ monat }); zentriere(); });
+      leiste.classList.add('randlos');
+      const arten = el('div', { class: 'schalter', role: 'group', 'aria-label': 'Art' }, [['', 'Alle'], ['Einnahme', 'Einnahmen'], ['Ausgabe', 'Ausgaben'], ['fehlt', 'Ohne Beleg']].map(([art, name]) =>
+        el('button', { type: 'button', value: art, onclick: () => setze({ art }) }, name)));
+      const suchtext = new Map(d.buchungen.map((b) => [b, [b.datum, b.nr, b.typ, b.kategorie, b.haendler, b.beschreibung, b.rechnung, b.beleg, b.hinweis, euro(b.betrag)].join(' ').toLowerCase()]));
       function filtere() {
-        const { monat, art } = zustand.filter;
-        const treffer = d.buchungen.filter((b) => (!monat || b.monat === Number(monat)) && (!art || (art === 'fehlt' ? fehlt(b) : b.typ === art)));
+        const { monat, art, suche: text } = zustand.filter;
+        const woerter = text.toLowerCase().split(/\s+/).filter(Boolean);
+        const treffer = d.buchungen.filter((b) => (!monat || b.monat === Number(monat)) && (!art || (art === 'fehlt' ? !b.beleg : b.typ === art)) && woerter.every((w) => suchtext.get(b).includes(w)));
         const gesamt = (typ) => treffer.filter((b) => b.typ === typ).reduce((s, b) => s + (b.betrag || 0), 0);
-        summe.textContent = `${treffer.length} Buchungen · Einnahmen ${euro(gesamt('Einnahme'))} · Ausgaben ${euro(gesamt('Ausgabe'))}`;
-        liste.replaceChildren(...treffer.map((b) => el('details', {},
-          el('summary', {},
-            el('div', {}, b.beschreibung || b.kategorie, el('small', {}, `${b.datum || 'ohne Datum'} · ${b.kategorie}`), fehlt(b) && el('span', { class: 'marke-fehlt' }, 'Beleg fehlt')),
-            el('div', { class: 'betrag' }, b.betrag === null ? '–' : (b.typ === 'Einnahme' ? '+' : '−') + euro(b.betrag), el('small', {}, b.typ))),
-          werteliste([['Beleg-Nr.', b.nr], ['Händler', b.haendler], ['Beleg', b.beleg], ['Hinweis', b.hinweis]].filter((z) => z[1])))));
+        const ein = gesamt('Einnahme'), aus = gesamt('Ausgabe');
+        const saldo = Math.round((ein - aus) * 100) / 100;
+        markiere(monat);
+        arten.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === art)));
+        summe.replaceChildren(el('p', { class: 'leise anzahl' }, treffer.length === 1 ? '1 Buchung' : `${treffer.length} Buchungen`), dreiwerte(euro(ein), euro(aus), 'Summe', euro(saldo), saldo));
+        liste.replaceChildren(...(treffer.length ? treffer.map(buchungskarte) : [el('div', { class: 'karte leise' }, 'Keine passenden Buchungen.')]));
       }
       filtere();
-      if (!d.buchungen.length) return [el('div', { class: 'karte' }, `In der Buchhaltung ${d.jahr} gibt es noch keine Buchungen.`)];
-      return [el('div', { class: 'filter' },
-        wahl('monat', 'Monat', [['', 'Alle Monate'], ...MONATE.map((n, i) => [String(i + 1), n])]),
-        wahl('art', 'Art', [['', 'Alle Buchungen'], ['Einnahme', 'Einnahmen'], ['Ausgabe', 'Ausgaben'], ['fehlt', 'Beleg fehlt']])), summe, liste];
+      queueMicrotask(zentriere); // Dann steht die Leiste in der Seite.
+      return [suche, leiste, arten, summe, liste];
     },
 
     monate(d) {
       const i = (name) => d.spalten.indexOf(name);
+      const [ein, aus, gewinn] = ['Einnahmen (€)', 'Ausgaben (€)', 'Gewinn (€)'].map(i);
       const kontrolle = d.spalten.findIndex((s) => s.startsWith('Kontrolle'));
       const abweichung = kontrolle >= 0 && [...d.monate, d.summe].some((m) => Math.abs(m.zahlen[kontrolle] || 0) >= 0.005);
-      const block = (m, offen) => el('details', { open: offen },
-        el('summary', {}, el('div', {}, m.name, el('small', {}, `Einnahmen ${m.text[i('Einnahmen (€)')]} · Ausgaben ${m.text[i('Ausgaben (€)')]}`)),
-          el('div', { class: 'betrag' }, m.text[i('Gewinn (€)')], el('small', {}, 'Gewinn'))),
-        werteliste(d.spalten.map((s, n) => [s.replace(' (€)', ''), m.text[n], n]).filter(([s, t, n]) => n > i('Gewinn (€)') && n !== kontrolle && s && t && m.zahlen[n] !== 0)));
+      const block = (m, monat) => el('details', { class: 'aufklappbar' },
+        el('summary', {}, el('div', {}, el('b', {}, m.name), dreiwerte(m.text[ein], m.text[aus], 'Gewinn', m.text[gewinn], m.zahlen[gewinn]))),
+        werteliste(d.spalten.map((s, n) => [s.replace(' (€)', ''), m.text[n], n]).filter(([s, t, n]) => n > gewinn && n !== kontrolle && s && t && m.zahlen[n] !== 0)),
+        el('div', { class: 'aktion' }, monat && !m.zahlen[ein] && !m.zahlen[aus] ? el('p', { class: 'leise' }, 'Keine Einnahmen und Ausgaben in diesem Monat.')
+          : el('button', { class: 'knopf', type: 'button', onclick: () => oeffneSeite('buchungen', { monat }) }, monat ? `Buchungen im ${m.name}` : 'Alle Buchungen')));
       return [
         abweichung && el('p', { class: 'hinweis' }, 'Die Kontrollspalte ist nicht überall 0. Bitte die Kategorien in den Buchungen prüfen.'),
-        el('p', { class: 'leise' }, 'Tippe auf einen Monat, um die Kategorien zu sehen.'),
-        block(d.summe, true), ...d.monate.map((m) => block(m, false)),
+        el('p', { class: 'leise' }, 'Tippe auf einen Monat, um die Kategorien und Buchungen zu sehen.'),
+        block(d.summe, ''), ...d.monate.map((m) => block(m, String(MONATE.indexOf(m.name) + 1))),
+      ];
+    },
+
+    ausgaben(d) {
+      const gesamt = (typ) => d.buchungen.filter((b) => b.typ === typ).reduce((s, b) => s + (b.betrag || 0), 0);
+      const arten = new Map();
+      d.buchungen.filter((b) => b.typ === 'Ausgabe').forEach((b) => arten.set(b.kategorie || 'Ohne Kategorie', (arten.get(b.kategorie || 'Ohne Kategorie') || 0) + (b.betrag || 0)));
+      const liste = [...arten].sort((a, b) => b[1] - a[1]);
+      const ausgaben = gesamt('Ausgabe'), einnahmen = gesamt('Einnahme');
+      const GRENZE = 25000, HOECHSTENS = 100000;
+      const balken = (anteil, farbe) => el('div', { class: 'balken', 'aria-hidden': 'true' }, anteil > 0 && el('i', { style: `width:${Math.min(100, Math.max(0, anteil * 100))}%;background:${farbe}` }));
+      return [
+        el('h2', {}, 'Wofür geht das Geld drauf?'),
+        liste.length ? el('div', { class: 'karte arten' },
+          el('div', { class: 'zeile' }, el('span', {}, `Ausgaben ${d.jahr}`), el('b', {}, euro(ausgaben))),
+          el('ul', {}, liste.map(([name, betrag]) => el('li', {},
+            el('div', { class: 'zeile' }, el('span', {}, name), el('span', {}, el('b', {}, euro(betrag)), el('small', {}, prozent(betrag, ausgaben)))),
+            balken(betrag / liste[0][1], 'var(--ausgaben)'))))) : el('div', { class: 'karte leise' }, `Für ${d.jahr} sind noch keine Ausgaben gebucht.`),
+        el('h2', {}, 'Kleinunternehmer-Grenze'),
+        el('div', { class: 'karte arten' },
+          el('div', { class: 'zeile' }, el('span', {}, `Einnahmen ${d.jahr}`), el('b', {}, euro(einnahmen))),
+          balken(einnahmen / GRENZE, einnahmen > GRENZE ? 'var(--rot)' : 'var(--einnahmen)'),
+          el('p', {}, einnahmen > GRENZE ? `${euro(einnahmen - GRENZE)} über der Grenze von 25.000 €.` : `${prozent(einnahmen, GRENZE)} von 25.000 €. Es bleiben ${euro(GRENZE - einnahmen)}.`),
+          el('p', { class: 'leise' }, `Die 25.000 € gelten für ${d.jahr} als Vorjahr und entscheiden mit über ${d.jahr + 1}.`),
+          el('p', { class: einnahmen > HOECHSTENS ? 'hinweis' : 'leise' }, `Im laufenden Jahr gilt zusätzlich eine Grenze von 100.000 €${einnahmen > HOECHSTENS ? ', sie ist überschritten' : ''}.`),
+          el('p', { class: 'leise' }, 'Orientierung laut Buchhaltung, keine Steuerberatung.')),
       ];
     },
 
@@ -581,6 +650,21 @@
       ];
     },
   };
+
+  /** Einnahmen, Ausgaben und deren Ergebnis nebeneinander. */
+  const dreiwerte = (ein, aus, name, wert, zahl) => el('div', { class: 'drei' }, wertfeld('Einnahmen', ein), wertfeld('Ausgaben', aus),
+    el('div', {}, el('span', {}, name), el('b', { class: vorzeichen(zahl) }, wert)));
+
+  function buchungskarte(b) {
+    const link = /^https:\/\//.test(b.belegLink || '') ? b.belegLink : /^https:\/\/\S+$/.test(b.beleg) ? b.beleg : null;
+    const einnahme = b.typ === 'Einnahme';
+    return el('details', { class: 'aufklappbar' },
+      el('summary', {},
+        el('div', {}, b.beschreibung || b.kategorie, el('small', {}, `${b.datum || 'ohne Datum'} · ${b.kategorie}`), !b.beleg && el('span', { class: 'marke-fehlt' }, 'Beleg fehlt')),
+        el('div', { class: 'betrag ' + (einnahme ? 'plus' : 'minus') }, b.betrag === null ? '–' : (einnahme ? '+' : '−') + euro(b.betrag), el('small', {}, b.typ))),
+      werteliste([['Beleg-Nr.', b.nr], ['Händler', b.haendler], ['Rechnungsnr. Händler', b.rechnung], ['Monat', MONATE[b.monat - 1]],
+        ['Beleg', link ? el('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, link === b.beleg ? 'Beleg öffnen' : b.beleg || 'Beleg öffnen') : b.beleg], ['Hinweis', b.hinweis]].filter((z) => z[1])));
+  }
 
   /** Hinweis, wenn die Auswertung zu einem anderen Jahr gehört (Jahr steht in "Summe 2026"). */
   function nurJahr(d) {

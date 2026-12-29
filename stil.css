@@ -98,7 +98,7 @@ a.knopf { display: inline-flex; align-items: center; text-decoration: none; }
 .werte b { font-size: 19px; overflow-wrap: anywhere; }
 .werte.wichtig b { font-size: 30px; line-height: 1.2; }
 h3 { margin: 0; font-size: 16px; }
-.versand ul, .vergleich ul, .bewertungen ul, .belege ul { list-style: none; margin: 0; padding: 0; }
+.versand ul, .vergleich ul, .bewertungen ul, .arten ul { list-style: none; margin: 0; padding: 0; }
 .versand li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--linie); font-size: 14px; }
 .versand ul { margin: 8px 0; }
 .versand li > div:first-child { min-width: 0; overflow-wrap: anywhere; }
@@ -130,16 +130,44 @@ h3 { margin: 0; font-size: 16px; }
 .sterne { color: var(--akzent); letter-spacing: 1px; }
 .sterne i { color: #cfc8bc; font-style: normal; }
 .neu { margin-left: auto; padding: 1px 8px; border-radius: 8px; background: var(--text); color: #fff; font-size: 12px; font-weight: 600; }
-.belege { border-color: var(--rot); margin-bottom: 14px; }
-.belege summary { align-items: center; font-weight: 600; cursor: pointer; }
-.belege summary span::before { content: "!"; display: inline-block; width: 20px; height: 20px; margin-right: 8px; border-radius: 50%; background: var(--rot); color: #fff; font-size: 14px; line-height: 20px; text-align: center; }
-.belege summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: -4px 4px 0 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.belege[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
-.belege li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 14px; border-top: 1px solid var(--linie); font-size: 14px; }
-.belege li div { min-width: 0; overflow-wrap: anywhere; }
-.belege li b { flex: none; font-weight: 600; }
-.belege small { display: block; color: var(--leise); }
-.belege p { margin: 0; padding: 10px 14px; border-top: 1px solid var(--linie); }
+/* Buchhaltung */
+.wege { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.wege button { min-height: 76px; padding: 10px 4px; border: 0; border-radius: 12px; background: var(--text); color: #fff; font-size: 15px; font-weight: 600; }
+.wege svg { width: 26px; height: 26px; margin: 0 auto 6px; fill: none; stroke: var(--banner); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.belege { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; margin-bottom: 12px; padding: 8px 14px; border: 1px solid var(--rot); border-radius: 12px; background: var(--flaeche); font-weight: 600; text-align: left; }
+.belege span::before { content: "!"; display: inline-block; width: 20px; height: 20px; margin-right: 8px; border-radius: 50%; background: var(--rot); color: #fff; font-size: 14px; line-height: 20px; text-align: center; }
+.belege::after { content: ""; flex: none; width: 8px; height: 8px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.bilanz .kachel:not(.gross) { border-color: transparent; background: var(--banner); }
+.bilanz .kachel:not(.gross) span { color: var(--text); }
+.seitenkopf { margin-bottom: 12px; }
+.seitenkopf button { min-height: 44px; margin: -8px 0 0 -8px; padding: 0 8px; border: 0; background: none; color: #855005; font-weight: 600; }
+.seitenkopf h2 { margin: 0; }
+.suche { display: block; width: 100%; height: 44px; margin-bottom: 8px; padding: 0 12px; border: 1px solid #8d877c; border-radius: 10px; background: #fff; -webkit-appearance: none; appearance: none; }
+.leiste.randlos { padding: 4px 16px; }
+.anzahl { margin: 0 0 4px; }
+.drei { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+.drei > div { padding: 7px 8px; border-radius: 10px; background: var(--banner); }
+.drei span { display: block; font-size: 12px; }
+.drei b { font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.drei .plus { color: #17573a; }
+.drei .minus { color: #9c1c16; }
+.aufklappbar summary { cursor: pointer; }
+.aufklappbar summary > div:first-child { flex: 1; }
+.aufklappbar summary::after { content: ""; flex: none; align-self: center; width: 7px; height: 7px; margin-top: -4px; border: solid var(--leise); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.aufklappbar[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
+.aufklappbar summary .drei { margin: 6px 0 0; }
+.aufklappbar summary .drei > div { padding: 0; background: none; }
+.aktion { padding: 0 14px 14px; }
+.aktion p { margin: 0; }
+dd a { display: inline-block; padding: 4px 0; color: #205a8c; }
+.arten .zeile { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+.arten .zeile > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.arten .zeile > :last-child { flex: none; }
+.arten li { margin-top: 12px; font-size: 15px; }
+.arten small { display: inline-block; min-width: 54px; color: var(--leise); font-size: 13px; text-align: right; }
+.arten p { margin: 6px 0 0; }
+.balken { height: 12px; margin-top: 4px; border-radius: 4px; background: #ebe7df; overflow: hidden; }
+.balken i { display: block; min-width: 2px; height: 100%; border-radius: 0 4px 4px 0; }
 .aufrufe .summe { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .aufrufe .summe b { font-size: 24px; line-height: 1.2; }
 .aufrufe ul { list-style: none; margin: 6px 0 10px; padding: 0; }
@@ -151,8 +179,6 @@ h3 { margin: 0; font-size: 16px; }
 .umschalter { display: flex; gap: 6px; overflow-x: auto; margin: 0 -16px 14px; padding: 2px 16px; scrollbar-width: none; }
 .umschalter button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--linie); border-radius: 22px; background: var(--flaeche); }
 .umschalter button[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: #fff; }
-.filter { display: flex; gap: 8px; margin-bottom: 8px; }
-.filter select { flex: 1; min-width: 0; height: 44px; padding: 0 8px; border: 1px solid var(--linie); border-radius: 10px; background: var(--flaeche); }
 
 details { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 12px; margin-bottom: 8px; }
 summary { list-style: none; display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; min-height: 44px; }
