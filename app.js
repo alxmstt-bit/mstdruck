@@ -9,14 +9,14 @@
     { id: 'buchhaltung', titel: 'Buchhaltung', kurz: 'Buch\u00adhaltung', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
       deckblatt: 'gesamtjahr', seiten: [['buchungen', 'Buchungen'], ['monate', 'Monate'], ['ausgaben', 'Auswertung']] },
     { id: 'produktuebersicht', titel: 'Produktübersicht', kurz: 'Produkt\u00adübersicht', icon: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
-      seiten: [['produktdaten', '1 Produktdaten'], ['kalkulation', '2 Kalkulation'], ['auswertung', '3 Auswertung mit Etsy Ads'], ['diagramm', '4 Diagramm']] },
+      deckblatt: 'produktblatt', seiten: [['vergleich', 'Vergleich']] },
     { id: 'produkte', titel: 'Produkte', kurz: 'Produkte', icon: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9' },
     { id: 'deckungsbeitrag', titel: 'Kalkulation', kurz: 'Kalku\u00adlation', icon: 'M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01' },
     { id: 'einstellungen', titel: 'Einstellungen', kurz: 'Einstel\u00adlungen', icon: 'M3 7h9M18 7h3M3 17h3M12 17h9M12 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0' },
   ];
   const OHNE_FILTER = { monat: '', art: '', suche: '' };
   // monat und laufend: "JJJJ-MM", der gewählte und der aktuelle Monat. jahre: aufsteigend.
-  const zustand = { reiter: 'uebersicht', jahre: [], jahr: null, monat: null, laufend: null, seite: { buchhaltung: 'gesamtjahr', produktuebersicht: 'produktdaten' }, filter: OHNE_FILTER };
+  const zustand = { reiter: 'uebersicht', jahre: [], jahr: null, monat: null, laufend: null, seite: { buchhaltung: 'gesamtjahr', produktuebersicht: 'produktblatt' }, produkt: null, filter: OHNE_FILTER };
   const speicher = new Map();
   const inhalt = document.getElementById('inhalt');
   let auftrag = 0;
@@ -67,7 +67,7 @@
   }
   const OHNE_JAHR = ['produkte', 'artikelaufrufe', 'versand', 'bewertungen', 'belege'];
   // Ansichten, die anders heißen als ihr Abruf. null: Die Ansicht lädt selbst oder braucht keine Daten.
-  const ABRUF = { uebersicht: null, einstellungen: null, gesamtjahr: 'uebersicht', ausgaben: 'buchungen' };
+  const ABRUF = { uebersicht: null, einstellungen: null, gesamtjahr: 'uebersicht', ausgaben: 'buchungen', produktblatt: 'diagramm', vergleich: 'diagramm', produkt: null };
   /** jahrMonat ("JJJJ-MM") nur für Werte eines Monats, sonst gilt das genannte oder das gewählte Jahr. */
   async function hole(teil, jahrMonat, nurJahr) {
     const [jahr, monat] = jahrMonat ? jahrMonat.split('-').map(Number) : [nurJahr || zustand.jahr];
@@ -169,25 +169,30 @@
     }).catch(() => belegHinweis.replaceChildren(el('p', { class: 'leise' }, 'Fehlende Belege konnten gerade nicht geprüft werden.')));
   }
 
-  /** Unterseite der Buchhaltung öffnen, Buchungen ohne Angabe ungefiltert. */
+  /** Unterseite des gewählten Reiters öffnen, Buchungen ohne Angabe ungefiltert. */
   function oeffneSeite(seite, filter) {
-    zustand.seite.buchhaltung = seite;
+    zustand.seite[zustand.reiter] = seite;
     zustand.filter = { ...OHNE_FILTER, ...filter };
     zeige();
   }
+  function oeffneProdukt(name) {
+    zustand.produkt = name;
+    oeffneSeite('produkt');
+  }
   const SEITENICON = {
+    vergleich: 'M4 4v16M4 7h14M4 12h9M4 17h12',
     buchungen: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
     monate: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
     ausgaben: 'M4 6h15M4 12h10M4 18h6',
   };
-  /** Deckblatt: Kacheln zu den Unterseiten. Unterseite: Weg zurück und ihr Name. */
-  function buchhaltungskopf(reiter, teil) {
-    if (teil !== reiter.deckblatt) {
-      return el('div', { class: 'seitenkopf' }, el('button', { type: 'button', onclick: () => oeffneSeite(reiter.deckblatt) }, '‹ Buchhaltung'),
-        el('h2', {}, `${reiter.seiten.find(([id]) => id === teil)[1]} ${zustand.jahr}`));
-    }
-    return el('div', {}, el('div', { class: 'wege' }, reiter.seiten.map(([id, name]) => el('button', { type: 'button', onclick: () => oeffneSeite(id) },
-      svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: SEITENICON[id] })), name))), belegHinweis);
+  const wege = (reiter) => el('div', { class: 'wege' }, reiter.seiten.map(([id, name]) => el('button', { type: 'button', onclick: () => oeffneSeite(id) },
+    svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: SEITENICON[id] })), name)));
+  /** Deckblatt der Buchhaltung: Kacheln zu den Unterseiten. Unterseite: Weg zurück und ihr Name. */
+  function seitenkopf(reiter, teil) {
+    if (teil === reiter.deckblatt) return reiter.id === 'buchhaltung' ? el('div', {}, wege(reiter), belegHinweis) : null; // Die Produktübersicht setzt ihre Kachel selbst.
+    const seite = reiter.seiten.find(([id]) => id === teil);
+    return el('div', { class: 'seitenkopf' }, el('button', { type: 'button', onclick: () => oeffneSeite(reiter.deckblatt) }, `‹ ${reiter.titel}`),
+      el('h2', {}, teil === 'produkt' ? zustand.produkt : reiter.id === 'buchhaltung' ? `${seite[1]} ${zustand.jahr}` : seite[1]));
   }
 
   async function zeige() {
@@ -201,13 +206,8 @@
     window.scrollTo(0, 0);
 
     const teil = reiter.seiten ? zustand.seite[reiter.id] : reiter.id;
-    const kopf = reiter.deckblatt ? buchhaltungskopf(reiter, teil) : reiter.seiten ? el('div', { class: 'umschalter' }, reiter.seiten.map(([id, name]) =>
-      el('button', { type: 'button', 'aria-pressed': String(id === teil), onclick: () => { zustand.seite[reiter.id] = id; zeige(); } }, name))) : null;
-    const setze = (...teile) => {
-      inhalt.replaceChildren(...[kopf, ...teile].filter(Boolean));
-      const aktiv = kopf && kopf.querySelector('[aria-pressed="true"]');
-      if (aktiv) kopf.scrollLeft = aktiv.offsetLeft - 16;
-    };
+    const kopf = reiter.deckblatt ? seitenkopf(reiter, teil) : null;
+    const setze = (...teile) => inhalt.replaceChildren(...[kopf, ...teile].filter(Boolean));
 
     setze(el('p', { class: 'leise' }, 'Wird geladen …'));
     try {
@@ -632,24 +632,211 @@
       ];
     },
 
-    produktdaten: (d) => blattansicht(d),
-    kalkulation: (d) => blattansicht(d),
-    auswertung: (d) => [nurJahr(d),...blattansicht(d)],
     deckungsbeitrag: (d) => [jahreshinweis(d), ...blattansicht(d)],
 
-    diagramm(d) {
+    produktblatt(d) {
+      const reihe = nachGewinn(d.produkte);
+      const bekannt = reihe.filter((p) => p.nachAds !== null);
+      const rand = (name, p) => el('button', { class: 'kachel', type: 'button', onclick: () => oeffneProdukt(p.name) }, el('span', {}, name), p.name, el('b', { class: vorzeichen(p.nachAds) }, mitVorzeichen(p.nachAds)));
+      const karten = el('div', {}, reihe.map(produktkarte));
+      const ohneFoto = el('p', { class: 'leise', role: 'status' });
+      produktnamen().then((namen) => {
+        // Produkte, die nur in den anderen Blättern stehen, ohne Gewinn anhängen.
+        karten.append(...namen.filter((n) => !d.produkte.some((p) => p.name === n)).map((name) => produktkarte({ name, nachAds: null })));
+        ladeFotos(karten, namen, ohneFoto);
+      });
       return [
         jahreshinweis(d),
-        el('div', { class: 'kacheln' }, kachel(`Einnahmen ${d.jahr}`, euro(d.summe.einnahmen)), kachel('Ausgaben ohne Ads', euro(d.summe.ausgaben)),
-          kachel('Etsy Ads', euro(d.summe.ads)), kachel('Gewinn nach Ads', euro(d.summe.gewinn))),
-        el('p', { class: 'leise' }, 'Ohne Drucker, Zubehör und Software. Deshalb weicht der Gewinn von der Buchhaltung ab.'),
-        el('h2', {}, `Monate ${d.jahr}`),
-        monatsdiagramm(d.monate, [REIHE.einnahmen, REIHE.ausgaben, REIHE.ads], REIHE.gewinn),
-        el('h2', {}, 'Gewinn je Verkauf'),
-        produktdiagramm(d.produkte),
+        el('div', { class: 'kacheln bilanz' },
+          kachel(`Gewinn nach Ads ${d.jahr} gesamt, laut Produktübersicht`, mitVorzeichen(d.summe.gewinn), ' gross', vorzeichen(d.summe.gewinn)),
+          bekannt.length > 0 && rand('Bestes Produkt', bekannt[0]),
+          bekannt.length > 1 && rand('Schwächstes Produkt', bekannt[bekannt.length - 1])),
+        el('p', { class: 'leise' }, 'Die Produktübersicht rechnet anders als die Buchhaltung: ohne Drucker, Zubehör und Software. Bei den Produkten steht der Gewinn je Verkauf nach Etsy Ads.'),
+        wege(REITER.find((r) => r.id === 'produktuebersicht')),
+        karten, ohneFoto,
+        el('h2', {}, 'Allgemeine Angaben'),
+        klappe(`Monatswerte ${d.jahr}`, ladeblock('auswertung', (blatt) => [
+          el('div', { class: 'kacheln' }, kachel(`Einnahmen ${d.jahr}`, euro(d.summe.einnahmen)), kachel('Ausgaben ohne Ads', euro(d.summe.ausgaben)),
+            kachel('Etsy Ads', euro(d.summe.ads)), kachel('Gewinn nach Ads', euro(d.summe.gewinn))),
+          monatsdiagramm(d.monate, [REIHE.einnahmen, REIHE.ausgaben, REIHE.ads], REIHE.gewinn),
+          ...allgemeines(blatt)])),
+        klappe('Grundlagen der Produktdaten', ladeblock('produktdaten', allgemeines)),
+        klappe('Annahmen der Kalkulation', ladeblock('kalkulation', allgemeines)),
+        markenhinweis(),
+      ];
+    },
+
+    vergleich(d) {
+      return [
+        jahreshinweis(d),
+        el('p', { class: 'leise' }, 'Gewinn je Verkauf laut Produktübersicht. Tippe auf ein Produkt, um alle Angaben zu sehen.'),
+        produktbalken(nachGewinn(d.produkte)),
+      ];
+    },
+
+    produkt() {
+      const name = zustand.produkt;
+      const bild = el('div', { class: 'produktbild' }, fotoplatz(name));
+      produktnamen().then((namen) => ladeFotos(bild, namen));
+      return [
+        bild,
+        el('h2', {}, 'Produktdaten'), ladeblock('produktdaten', (d) => produktangaben(d, name)),
+        el('h2', {}, 'Kalkulation je Verkauf'), ladeblock('kalkulation', (d) => [preisbalken(d, name), ...produktangaben(d, name)]),
+        el('h2', {}, 'Auswertung mit Etsy Ads'), ladeblock('auswertung', (d) => [nurJahr(d), ...produktangaben(d, name)]),
+        markenhinweis(),
       ];
     },
   };
+
+  // ---------- Produktübersicht ----------
+  const mitVorzeichen = (z) => (typeof z === 'number' ? (z > 0 ? '+' : z < 0 ? '−' : '') + euro(Math.abs(z)) : '–');
+  const nachGewinn = (produkte) => [...produkte].sort((a, b) => (b.nachAds ?? -Infinity) - (a.nachAds ?? -Infinity) || 0);
+
+  /** Lädt einen Teil für sich, damit ein Fehler oder langsamer Abruf den Rest der Seite nicht aufhält. */
+  function ladeblock(teil, baue) {
+    const block = el('div', {}, el('p', { class: 'leise' }, 'Wird geladen …'));
+    hole(teil).then((d) => {
+      const teile = baue(d).filter(Boolean);
+      block.replaceChildren(...(teile.length ? teile : [el('p', { class: 'leise' }, 'In diesem Blatt steht dazu nichts.')]));
+      if (block.querySelector('.schaetzung')) block.append(el('p', { class: 'leise' }, el('span', { class: 'schaetzung' }, 'Gelb'), ' = Schätzung, bitte prüfen.'));
+    }).catch((f) => block.replaceChildren(fehlerkarte('Dieser Teil konnte nicht geladen werden.', f)));
+    return block;
+  }
+  const klappe = (name, ...kinder) => el('details', { class: 'aufklappbar' }, el('summary', {}, el('div', {}, el('b', {}, name))), el('div', { class: 'innen' }, kinder));
+
+  const fotoplatz = (name) => el('span', { class: 'foto', 'data-produkt': name }, svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9' })));
+  const produktkarte = (p) => el('button', { class: 'karte produkt', type: 'button', onclick: () => oeffneProdukt(p.name) }, fotoplatz(p.name),
+    el('div', {}, el('b', {}, p.name), el('small', {}, 'Gewinn nach Ads je Verkauf')), el('b', { class: vorzeichen(p.nachAds) }, mitVorzeichen(p.nachAds)));
+
+  // In diesen Tabellen gehört jede Zeile (Produkt) oder jede Spalte (Kennzahl) zu einem Produkt.
+  const istProdukttabelle = (t) => t && t.art === 'tabelle' && ['Produkt', 'Kennzahl'].includes(t.kopf[0]);
+  /** Alle Produkte aus allen Blättern. Ein Blatt, das gerade nicht lädt, fehlt nur. */
+  async function produktnamen() {
+    const [d, ...blaetter] = await Promise.all(['diagramm', 'produktdaten', 'kalkulation', 'auswertung'].map((teil) => hole(teil).catch(() => null)));
+    const tabellen = blaetter.filter(Boolean).flatMap((b) => zerlege(b).filter(istProdukttabelle));
+    return [...new Set([...(d ? d.produkte.map((p) => p.name) : []),
+      ...tabellen.flatMap((t) => (t.kopf[0] === 'Kennzahl' ? t.kopf.slice(1) : t.zeilen.map((z) => z.zellen && z.zellen[0])))].filter(Boolean))];
+  }
+
+  /** Foto nur, wenn genau ein Etsy-Titel alle Wörter des Produktnamens enthält und dieser Titel zu keinem anderen Produkt passt. */
+  function ordneFotosZu(namen, artikel) {
+    const woerter = (t) => t.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const titel = artikel.map((a) => new Set(woerter(klartext(a.titel))));
+    const treffer = namen.map((n) => titel.flatMap((t, i) => (woerter(n).every((w) => t.has(w)) ? [i] : [])));
+    return new Map(namen.flatMap((n, k) => {
+      const [i] = treffer[k];
+      const eindeutig = treffer[k].length === 1 && treffer.filter((t) => t.includes(i)).length === 1;
+      return eindeutig && artikel[i].bild ? [[n, artikel[i].bild]] : [];
+    }));
+  }
+  /** Setzt die Fotos ein, sobald sie da sind. Bis dahin und ohne eindeutigen Artikel bleibt der Platzhalter. */
+  function ladeFotos(wurzel, namen, meldung) {
+    hole('produkte').then((d) => {
+      if (d.status !== 'ok') { if (meldung) meldung.textContent = 'Fotos erscheinen, sobald Etsy verbunden ist (siehe Reiter "Produkte").'; return; }
+      const fotos = ordneFotosZu(namen, d.artikel);
+      wurzel.querySelectorAll('.foto').forEach((platz) => {
+        const bild = fotos.get(platz.dataset.produkt);
+        if (bild) platz.replaceChildren(el('img', { src: bild, alt: '' }));
+      });
+      const ohne = namen.filter((n) => !fotos.has(n));
+      if (meldung && ohne.length) meldung.textContent = `Ohne Foto, weil kein aktiver Etsy-Artikel eindeutig passt: ${ohne.join(', ')}.`;
+    }).catch(() => { if (meldung) meldung.textContent = 'Die Fotos konnten gerade nicht geladen werden.'; });
+  }
+
+  const istEinleitung = (t) => t && (t.art === 'text' || t.art === 'titel') && !/^Übersicht \d/.test(t.text);
+  const einleitung = (t) => (t.art === 'titel' ? el('h3', { class: 'zwischen' }, t.text) : el('p', { class: 'leise' }, t.text));
+
+  /** Alles aus einem Blatt, das zu diesem Produkt gehört, samt der Zeile über der Tabelle. */
+  function produktangaben(blatt, name) {
+    const teile = zerlege(blatt);
+    return teile.flatMap((t, i) => {
+      if (!istProdukttabelle(t)) return [];
+      const inhalte = t.kopf[0] === 'Kennzahl' ? kennzahlen(t, t.kopf.indexOf(name)) : produktzeilen(t, name);
+      return inhalte.length && istEinleitung(teile[i - 1]) ? [einleitung(teile[i - 1]), ...inhalte] : inhalte;
+    });
+  }
+  const zellpaare = (t, z, ab) => t.kopf.map((k, s) => [k, z.zellen[s], '', z.gelb[s]]).slice(ab).filter((p) => p[1]);
+  function produktzeilen(t, name) {
+    const zeilen = t.zeilen.filter((z) => z.zellen && z.zellen[0] === name);
+    if (zeilen.length < 2) return zeilen.map((z) => el('div', { class: 'karte' }, werteliste(zellpaare(t, z, 1))));
+    return zeilen.map((z) => el('details', { class: 'aufklappbar' }, el('summary', {}, el('div', {}, z.zellen[1])), werteliste(zellpaare(t, z, 2))));
+  }
+  function kennzahlen(t, spalte) {
+    if (spalte < 1) return [];
+    const gruppen = [{ werte: [] }];
+    t.zeilen.forEach((z) => {
+      if (z.abschnitt) gruppen.push({ titel: z.abschnitt, werte: [] });
+      else if (z.zellen[spalte]) gruppen[gruppen.length - 1].werte.push([z.zellen[0], z.zellen[spalte], '', z.gelb[spalte]]);
+    });
+    return gruppen.filter((g) => g.werte.length).map((g) => el('div', { class: 'karte' }, g.titel && el('h3', {}, g.titel), werteliste(g.werte)));
+  }
+
+  /** Alles aus einem Blatt, das zu keinem Produkt gehört. */
+  function allgemeines(blatt) {
+    const teile = zerlege(blatt);
+    return teile.flatMap((t, i) => {
+      if (istProdukttabelle(t) || (istEinleitung(t) && istProdukttabelle(teile[i + 1])) || (t.art === 'titel' && !istEinleitung(t))) return [];
+      if (t.art === 'werte') return [el('div', { class: 'karte' }, werteliste(t.werte))];
+      return t.art === 'tabelle' ? zeilenkarten(t) : [einleitung(t)];
+    });
+  }
+  /** Breite Tabelle ohne seitliches Schieben: je Zeile eine aufklappbare Karte. */
+  function zeilenkarten(t) {
+    const ab = t.kopf[0] === 'Nr.' ? 1 : 0;
+    const gewinn = t.kopf.findIndex((k) => k.startsWith('Gewinn nach'));
+    return t.zeilen.map((z) => (z.abschnitt ? el('h3', { class: 'zwischen' }, z.abschnitt) : el('details', { class: 'aufklappbar' },
+      el('summary', {}, el('div', {}, z.zellen[ab]), gewinn > 0 && el('div', { class: 'betrag ' + (vorzeichen(alsZahl(z.zellen[gewinn])) || '') }, z.zellen[gewinn], el('small', {}, 'Gewinn nach Ads'))),
+      werteliste(zellpaare(t, z, ab + 1)))));
+  }
+
+  /** "1.234,50 €" als Zahl, sonst null. Nur für Balken, angezeigt wird der Text der Tabelle. */
+  function alsZahl(text) {
+    const t = (text || '').replace(/−/g, '-').replace(/[^\d,-]/g, '').replace(',', '.');
+    return t && !isNaN(t) ? Number(t) : null;
+  }
+
+  const KOSTENFARBEN = ['#2f78b7', '#d98e1f', '#6d55b5', '#dd6fa0', '#4a55a8']; // Feste Reihenfolge, auf Farbsehschwäche geprüft.
+  /** Wohin geht der Verkaufspreis: Kosten und Gewinn aus "2 Kalkulation" als ein Balken mit Liste. */
+  function preisbalken(blatt, name) {
+    const t = zerlege(blatt).find((x) => x.art === 'tabelle' && x.kopf[0] === 'Kennzahl' && x.kopf.includes(name));
+    if (!t) return null;
+    const spalte = t.kopf.indexOf(name);
+    const zeile = (anfang) => t.zeilen.find((z) => z.zellen && z.zellen[0].startsWith(anfang));
+    const wert = (z) => (z ? alsZahl(z.zellen[spalte]) : null);
+    const von = t.zeilen.findIndex((z) => z.abschnitt && z.abschnitt.startsWith('Kosten'));
+    const bis = t.zeilen.findIndex((z) => z.zellen && z.zellen[0].startsWith('Kosten gesamt'));
+    const posten = von < 0 ? [] : t.zeilen.slice(von + 1, bis).filter((z) => z.zellen).map((z, i) => ({ name: z.zellen[0].replace(' (€)', ''), text: z.zellen[spalte], wert: wert(z), farbe: KOSTENFARBEN[i] || 'var(--neutral)' }));
+    const preis = wert(zeile('Einnahme je Verkauf'));
+    const gewinnzeile = zeile('Voraussichtlicher Gewinn');
+    const gewinn = wert(gewinnzeile);
+    if (!(preis > 0) || gewinn === null || !posten.length || posten.some((p) => p.wert === null)) {
+      return el('p', { class: 'hinweis' }, 'Der Balken "Wohin geht der Verkaufspreis" fehlt, weil Werte in der Kalkulation fehlen oder die Zeilen anders heißen.');
+    }
+    const verlust = gewinn < 0;
+    const kosten = posten.reduce((s, p) => s + p.wert, 0);
+    const stuecke = verlust ? posten : [...posten, { wert: gewinn, farbe: 'var(--gewinn)' }];
+    const eintrag = (p, art) => el('li', { class: art }, el('span', {}, el('i', { style: `background:${p.farbe}` }), p.name), el('b', {}, p.text), el('small', {}, prozent(p.wert, preis)));
+    return el('div', { class: 'karte preis' }, el('h3', {}, 'Wohin geht der Verkaufspreis?'),
+      el('p', { class: 'leise' }, `Einnahme je Verkauf: ${zeile('Einnahme je Verkauf').zellen[spalte]}, vor Etsy Ads`),
+      verlust && el('p', { class: 'verlust' }, `Verlust: Die Kosten sind höher als der Verkaufspreis. Je Verkauf fehlen ${euro(-gewinn)}.`),
+      el('div', { class: 'preisbalken', 'aria-hidden': 'true' }, stuecke.filter((p) => p.wert > 0).map((p) => el('i', { style: `flex:${p.wert} 1 0;background:${p.farbe}` })),
+        verlust && el('u', { style: `left:${(preis / kosten) * 100}%` })),
+      verlust && el('p', { class: 'leise' }, 'Der rote Strich zeigt, wo der Verkaufspreis aufgebraucht ist.'),
+      el('ul', {}, posten.map((p) => eintrag(p)), eintrag({ name: verlust ? 'Verlust' : 'Gewinn', text: gewinnzeile.zellen[spalte], wert: gewinn, farbe: verlust ? 'var(--rot)' : 'var(--gewinn)' }, verlust ? 'ergebnis minus' : 'ergebnis')));
+  }
+
+  /** Liegende Balken vor und nach Ads. Bei Verlusten rückt die Nulllinie nach rechts. */
+  function produktbalken(produkte) {
+    const werte = produkte.flatMap((p) => [p.vorAds, p.nachAds]).filter((z) => z !== null);
+    if (!werte.length) return el('div', { class: 'karte leise' }, 'Noch keine Werte vorhanden.');
+    const min = Math.min(0, ...werte), spanne = Math.max(0, ...werte) - min || 1;
+    const ort = (z) => ((z - min) / spanne) * 100;
+    const zeile = (name, z, farbe) => el('span', { class: 'liegend' }, el('small', {}, name),
+      el('span', { class: 'bahn' }, z !== null && el('i', { class: z < 0 ? 'links' : null, style: `left:${ort(Math.min(z, 0))}%;width:${(Math.abs(z) / spanne) * 100}%;background:${z < 0 ? 'var(--rot)' : farbe}` }), el('u', { style: `left:${ort(0)}%` })),
+      el('b', { class: z < 0 ? 'minus' : null }, mitVorzeichen(z)));
+    return el('div', { class: 'karte produktbalken' }, produkte.map((p) => el('button', { type: 'button', onclick: () => oeffneProdukt(p.name) },
+      el('b', {}, p.name), zeile('vor Ads', p.vorAds, 'var(--neutral)'), zeile('nach Ads', p.nachAds, 'var(--gewinn)'))));
+  }
 
   /** Einnahmen, Ausgaben und deren Ergebnis nebeneinander. */
   const dreiwerte = (ein, aus, name, wert, zahl) => el('div', { class: 'drei' }, wertfeld('Einnahmen', ein), wertfeld('Ausgaben', aus),
@@ -680,13 +867,14 @@
 
   // ---------- Blatt allgemein darstellen ----------
   const KOPFWOERTER = ['Produkt', 'Kennzahl', 'Pro Verkauf', 'Nr.'];
-  function blattansicht({ zeilen, geschaetzt }) {
+  /** Zerlegt ein Blatt in Stücke: titel, text, werte (Name und Wert) und tabelle. */
+  function zerlege({ zeilen, geschaetzt }) {
     const teile = [];
     let tabelle = null;
     let werte = null;
     const beende = () => {
-      if (tabelle) teile.push(baueTabelle(tabelle));
-      if (werte) teile.push(el('div', { class: 'karte' }, werteliste(werte)));
+      if (tabelle) teile.push(tabelle);
+      if (werte) teile.push({ art: 'werte', werte });
       tabelle = werte = null;
     };
     zeilen.forEach((z, i) => {
@@ -697,13 +885,13 @@
         beende();
         let breite = z.length;
         while (!z[breite - 1]) breite--;
-        tabelle = { kopf: z.slice(0, breite), zeilen: [] };
+        tabelle = { art: 'tabelle', kopf: z.slice(0, breite), zeilen: [] };
         return;
       }
       if (belegt.length === 1 && z[0]) {
         if (tabelle && z[0].length <= 60) return tabelle.zeilen.push({ abschnitt: z[0] });
         beende();
-        teile.push(z[0].length <= 60 ? el('h2', {}, z[0]) : el('p', { class: 'leise' }, z[0].replace(/^Alle Angaben(.*?)Blaue Schrift.*$/, 'Alle Angaben$1')));
+        teile.push(z[0].length <= 60 ? { art: 'titel', text: z[0] } : { art: 'text', text: z[0].replace(/^Alle Angaben(.*?)Blaue Schrift.*$/, 'Alle Angaben$1') });
         return;
       }
       const notiz = z.slice(1).find((t) => t.length > 40 || t.startsWith('Quelle:'));
@@ -716,6 +904,12 @@
       (werte = werte || []).push([z[0], s < 0 ? '' : z[s], notiz || '', s >= 0 && geschaetzt[i][s]]);
     });
     beende();
+    return teile;
+  }
+  function blattansicht(blatt) {
+    const { zeilen, geschaetzt } = blatt;
+    const teile = zerlege(blatt).map((t) => (t.art === 'tabelle' ? baueTabelle(t) : t.art === 'werte' ? el('div', { class: 'karte' }, werteliste(t.werte))
+      : t.art === 'titel' ? el('h2', {}, t.text) : el('p', { class: 'leise' }, t.text)));
     if (geschaetzt.some((z, i) => z.some((g, s) => g && zeilen[i][s]))) {
       teile.splice(1, 0, el('p', { class: 'leise' }, el('span', { class: 'schaetzung' }, 'Gelb'), ' = Schätzung, bitte prüfen.'));
     }
@@ -740,10 +934,6 @@
     gewinn: { id: 'gewinn', name: 'Gewinn', farbe: 'var(--gewinn)' },
   };
   const monatsdiagramm = (monate, balken, linie) => diagramm(monate, balken, linie, (n) => n.slice(0, 1));
-  const produktdiagramm = (produkte) => diagramm(produkte, [
-    { id: 'vorAds', name: 'vor Etsy Ads', farbe: 'var(--neutral)' },
-    { id: 'nachAds', name: 'nach Etsy Ads', farbe: 'var(--gewinn)' },
-  ], null, (n) => n);
 
   /** optionen: ganzzahl (Achse ohne Nachkommastellen), titel, farbe und text (Ablesung) je Punkt. Der Wert null gilt als fehlend. */
   function diagramm(punkte, balken, linie, kurz, optionen = {}) {
