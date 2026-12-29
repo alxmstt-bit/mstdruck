@@ -65,7 +65,7 @@
     if (antwort.fehler === 'Kein Zugriff') throw new KeinZugriff('Der Schlüssel wurde nicht angenommen.');
     throw new Error(antwort.fehler || 'Unbekannter Fehler');
   }
-  const OHNE_JAHR = ['produkte', 'artikelaufrufe', 'versand', 'bewertungen', 'belege'];
+  const OHNE_JAHR = ['produkte', 'fotoauswahl', 'artikelaufrufe', 'versand', 'bewertungen', 'belege'];
   // Ansichten, die anders heißen als ihr Abruf. null: Die Ansicht lädt selbst oder braucht keine Daten.
   const ABRUF = { uebersicht: null, einstellungen: null, gesamtjahr: 'uebersicht', ausgaben: 'buchungen', produktblatt: 'diagramm', vergleich: 'diagramm', produkt: null };
   /** jahrMonat ("JJJJ-MM") nur für Werte eines Monats, sonst gilt das genannte oder das gewählte Jahr. */
@@ -717,21 +717,33 @@
   }
 
   /**
-   * Etsy-Artikel je Produkt. Die gespeicherte Wahl geht vor (0 heißt "Kein Foto"). Ohne Wahl oder wenn der gewählte Artikel
-   * nicht mehr aktiv ist, zählt der Name: genau ein Titel enthält alle seine Wörter und passt zu keinem anderen Produkt.
+   * Foto je Produkt als { artikel, id, bild, fehler }. Die gespeicherte Wahl geht vor (null heißt "Kein Foto"), dann das Bild der
+   * Etsy-Variante, dann der Name: genau ein Titel enthält alle seine Wörter und passt zu keinem anderen Produkt.
+   * Gibt es den gewählten Artikel oder das Bild nicht mehr, zählt die Wahl nicht.
    */
-  function ordneFotosZu(namen, { artikel, fotos }) {
-    const wahl = new Map(Object.entries(fotos || {}));
+  function ordneFotosZu(namen, { artikel, fotos, weitere }, varianten) {
+    const wahl = new Map(Object.entries(fotos));
+    const erstes = (a) => ({ artikel: a.id, id: a.bildId, bild: a.bild, fehler: a.bildfehler });
+    const gewaehlt = ({ artikel: id, bild }) => {
+      const a = artikel.find((x) => x.id === id);
+      return a && (bild === null || bild === a.bildId ? erstes(a) : weitere.find((b) => b.artikel === id && b.id === bild));
+    };
     const woerter = (t) => t.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     const titel = artikel.map((a) => new Set(woerter(klartext(a.titel))));
     const treffer = namen.map((n) => titel.flatMap((t, i) => (woerter(n).every((w) => t.has(w)) ? [i] : [])));
     return new Map(namen.flatMap((n, k) => {
       if (wahl.get(n) === 0) return [[n, null]];
-      const gewaehlt = wahl.has(n) && artikel.find((a) => a.id === wahl.get(n));
-      if (gewaehlt) return [[n, gewaehlt]];
       const [i] = treffer[k];
-      return treffer[k].length === 1 && treffer.filter((t) => t.includes(i)).length === 1 ? [[n, artikel[i]]] : [];
+      const foto = (wahl.has(n) && gewaehlt(wahl.get(n))) || varianten.find((v) => v.name === n)
+        || (treffer[k].length === 1 && treffer.filter((t) => t.includes(i)).length === 1 && erstes(artikel[i]));
+      return foto ? [[n, foto]] : [];
     }));
+  }
+  /** Variantenbilder von Etsy, nur wenn ein Produkt noch keine Wahl hat. Sie sind ein Zusatz: Ein Fehler zählt als "keine". */
+  async function holeVarianten(namen, d) {
+    if (namen.every((n) => Object.prototype.hasOwnProperty.call(d.fotos, n))) return [];
+    if (!speicher.has('variantenfotos')) speicher.set('variantenfotos', server('variantenfotos', { namen }).then((v) => v.fotos || [], () => { speicher.delete('variantenfotos'); return []; }));
+    return speicher.get('variantenfotos');
   }
   /** Bild oder Platzhalter. Lässt sich das Bild nicht anzeigen, kommt der Platzhalter zurück. */
   function setzeFoto(platz, bild) {
@@ -740,65 +752,88 @@
     else leer();
   }
   /** Setzt die Fotos auf dem Deckblatt ein, sobald sie da sind, und nennt, was fehlt. */
-  function ladeFotos(wurzel, namen, meldung) {
-    hole('produkte').then((d) => {
+  async function ladeFotos(wurzel, namen, meldung) {
+    try {
+      const d = await hole('produkte');
       if (d.status !== 'ok') { meldung.textContent = 'Fotos erscheinen, sobald Etsy verbunden ist (siehe Reiter "Produkte").'; return; }
-      const zuordnung = ordneFotosZu(namen, d);
-      wurzel.querySelectorAll('.foto').forEach((platz) => { const a = zuordnung.get(platz.dataset.produkt); setzeFoto(platz, a && a.bild); });
+      const zeichne = (varianten) => {
+        const zuordnung = ordneFotosZu(namen, d, varianten);
+        wurzel.querySelectorAll('.foto').forEach((platz) => { const f = zuordnung.get(platz.dataset.produkt); setzeFoto(platz, f && f.bild); });
+        return zuordnung;
+      };
+      zeichne([]);
+      const zuordnung = zeichne(await holeVarianten(namen, d));
       const offen = namen.filter((n) => !zuordnung.has(n));
       const kaputt = namen.filter((n) => zuordnung.get(n) && !zuordnung.get(n).bild);
       meldung.textContent = [offen.length && `Noch ohne Foto: ${offen.join(', ')}. Tippe auf das Produkt und dort auf "Foto wählen".`,
-        kaputt.length && `Bild nicht geladen: ${kaputt.map((n) => `${n} (${zuordnung.get(n).bildfehler || 'unbekannter Grund'})`).join(', ')}.`].filter(Boolean).join(' ');
-    }).catch(() => { meldung.textContent = 'Die Fotos konnten gerade nicht geladen werden.'; });
+        kaputt.length && `Bild nicht geladen: ${kaputt.map((n) => `${n} (${zuordnung.get(n).fehler || 'unbekannter Grund'})`).join(', ')}.`].filter(Boolean).join(' ');
+    } catch (f) {
+      meldung.textContent = 'Die Fotos konnten gerade nicht geladen werden.';
+    }
   }
 
-  /** Foto der Detailseite. Antippen öffnet die Auswahl der aktiven Etsy-Artikel, die Wahl speichert der Server. */
+  /** Foto der Detailseite. Antippen öffnet die Auswahl mit allen Bildern der aktiven Etsy-Artikel, erst dann werden sie geladen. */
   function fotowahl(name) {
     const platz = fotoplatz(name);
     const meldung = el('p', { class: 'leise', role: 'status' });
     const auswahl = el('div', { class: 'fotoauswahl', hidden: true });
-    const knopf = el('button', { type: 'button', 'aria-expanded': 'false', onclick: () => oeffne(auswahl.hidden) }, platz, el('span', {}, 'Foto wählen'));
+    const knopf = el('button', { type: 'button', 'aria-expanded': 'false', onclick: () => { oeffne(auswahl.hidden); if (!auswahl.hidden) ladeAuswahl(); } }, platz, el('span', {}, 'Foto wählen'));
     const oeffne = (offen) => {
       auswahl.hidden = !offen;
       knopf.setAttribute('aria-expanded', String(offen));
     };
-    const lade = Promise.all([hole('produkte'), produktnamen()]);
-    auswahl.append(el('p', { class: 'leise' }, 'Artikel werden geladen …'));
-    lade.then(([d, namen]) => {
-      const einrichtung = etsyEinrichtung(d);
-      if (einrichtung) return auswahl.replaceChildren(einrichtung);
-      const zeichne = () => {
-        const zuordnung = ordneFotosZu(namen, d);
-        const jetzt = zuordnung.get(name);
-        setzeFoto(platz, jetzt && jetzt.bild);
-        const eintrag = (id, titel, bild, notiz) => {
-          const klein = fotoplatz('');
-          setzeFoto(klein, bild);
-          return el('button', { type: 'button', 'aria-pressed': String(jetzt ? jetzt.id === id : id === 0 && zuordnung.has(name)), onclick: () => waehle(id) },
-            klein, el('span', {}, titel, notiz && el('small', {}, notiz)));
-        };
-        auswahl.replaceChildren(eintrag(0, 'Kein Foto'), ...d.artikel.map((a) => eintrag(a.id, klartext(a.titel), a.bild, !a.bild && `Bild nicht geladen: ${a.bildfehler || 'unbekannter Grund'}`)));
-      };
-      const waehle = async (id) => {
-        const vorher = d.fotos;
-        d.fotos = { ...vorher, [name]: id }; // Sofort zeigen. d liegt im Speicher, deshalb gilt es auch für die Karte.
-        zeichne();
-        oeffne(false);
-        knopf.disabled = true;
-        meldung.textContent = 'Wird gespeichert …';
-        knopf.scrollIntoView({ block: 'nearest' });
-        try {
-          d.fotos = (await server('foto', { produkt: name, artikel: id })).fotos;
-          meldung.textContent = 'Gespeichert.';
-        } catch (f) {
-          d.fotos = vorher;
-          meldung.textContent = `Nicht gespeichert: ${f.message}`;
-        }
-        zeichne();
-        knopf.disabled = false;
-      };
+    let d, namen, varianten = [];
+    const jetzt = () => ordneFotosZu(namen, d, varianten).get(name);
+    const zeichne = () => { const f = jetzt(); setzeFoto(platz, f && f.bild); };
+    const start = Promise.all([hole('produkte'), produktnamen()]).then(async (teile) => {
+      [d, namen] = teile;
+      if (d.status !== 'ok') return;
       zeichne();
-    }).catch((f) => auswahl.replaceChildren(fehlerkarte('Die Etsy-Artikel konnten nicht geladen werden.', f)));
+      varianten = await holeVarianten(namen, d);
+      zeichne();
+    });
+    start.catch(() => {}); // Den Fehler zeigt die Auswahl.
+
+    async function ladeAuswahl() {
+      auswahl.replaceChildren(el('p', { class: 'leise' }, 'Bilder werden geladen …'));
+      try {
+        const [alle] = await Promise.all([hole('fotoauswahl'), start]);
+        const einrichtung = etsyEinrichtung(d) || etsyEinrichtung(alle);
+        if (einrichtung) return auswahl.replaceChildren(einrichtung);
+        const aktuell = jetzt();
+        const eintrag = (foto, text, ...inhalt) => el('button', { type: 'button', 'aria-label': text, onclick: () => waehle(foto),
+          'aria-pressed': String(foto ? Boolean(aktuell) && aktuell.id === foto.id && aktuell.artikel === foto.artikel : aktuell === null) }, inhalt);
+        auswahl.replaceChildren(el('div', { class: 'ohne' }, eintrag(null, 'Kein Foto', 'Kein Foto')), ...d.artikel.flatMap((a) => {
+          const bilder = [...(a.bildId ? [{ artikel: a.id, id: a.bildId, bild: a.bild, fehler: a.bildfehler }] : []), ...alle.bilder.filter((b) => b.artikel === a.id)];
+          return [el('h3', { class: 'zwischen' }, klartext(a.titel)), bilder.length ? el('div', { class: 'bilder' }, bilder.map((b, i) => {
+            const klein = fotoplatz('');
+            setzeFoto(klein, b.bild);
+            return eintrag(b, `Bild ${i + 1} von ${bilder.length}`, klein, !b.bild && el('small', {}, `Nicht geladen: ${b.fehler || 'unbekannter Grund'}`));
+          })) : el('p', { class: 'leise' }, 'Etsy nennt zu diesem Artikel kein Bild.')];
+        }));
+      } catch (f) {
+        auswahl.replaceChildren(fehlerkarte('Die Etsy-Bilder konnten nicht geladen werden.', f));
+      }
+    }
+    async function waehle(foto) {
+      const vorher = d.fotos;
+      if (foto && !d.weitere.some((b) => b.id === foto.id)) d.weitere.push(foto);
+      d.fotos = { ...vorher, [name]: foto ? { artikel: foto.artikel, bild: foto.id } : 0 }; // Sofort zeigen. d liegt im Speicher, deshalb gilt es auch für die Karte.
+      zeichne();
+      oeffne(false);
+      knopf.disabled = true;
+      meldung.textContent = 'Wird gespeichert …';
+      knopf.scrollIntoView({ block: 'nearest' });
+      try {
+        d.fotos = (await server('foto', { produkt: name, artikel: foto ? foto.artikel : 0, bild: foto ? foto.id : null })).fotos;
+        meldung.textContent = 'Gespeichert.';
+      } catch (f) {
+        d.fotos = vorher;
+        meldung.textContent = `Nicht gespeichert: ${f.message}`;
+      }
+      zeichne();
+      knopf.disabled = false;
+    }
     return el('div', { class: 'produktbild' }, knopf, meldung, auswahl);
   }
 

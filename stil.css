@@ -189,9 +189,12 @@ button.kachel b { display: block; }
 .produktbild > p { text-align: center; }
 .produktbild > p:empty { display: none; }
 .fotoauswahl { margin-bottom: 12px; }
-.fotoauswahl > button { display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: 8px; padding: 8px; border: 1px solid var(--linie); border-radius: 12px; background: var(--flaeche); text-align: left; }
-.fotoauswahl > button[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
-.fotoauswahl > button > span:last-child { min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+.fotoauswahl button { min-width: 0; padding: 6px; border: 1px solid var(--linie); border-radius: 12px; background: var(--flaeche); }
+.fotoauswahl button[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.fotoauswahl .ohne button { width: 100%; min-height: 44px; }
+.fotoauswahl h3 { font-size: 15px; overflow-wrap: anywhere; }
+.bilder { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.bilder .foto { width: 100%; height: auto; aspect-ratio: 5 / 4; }
 .fotoauswahl small { display: block; color: var(--leise); font-size: 13px; }
 .innen { padding: 0 14px 6px; }
 .innen .leise { overflow-wrap: anywhere; }
