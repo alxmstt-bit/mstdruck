@@ -78,14 +78,29 @@
   }
 
   // ---------- Navigation ----------
-  const jahrwahl = document.getElementById('jahr');
-  jahrwahl.addEventListener('change', () => {
-    zustand.jahr = Number(jahrwahl.value);
-    zustand.filter = { monat: '', art: '' };
-    zeige();
+  const menueknopf = document.getElementById('menueknopf');
+  const menue = document.getElementById('menue');
+  const daneben = document.getElementById('daneben');
+  const jahrliste = document.getElementById('jahre');
+  function oeffneMenue(offen) {
+    menue.hidden = daneben.hidden = !offen;
+    menueknopf.setAttribute('aria-expanded', String(offen));
+  }
+  menueknopf.addEventListener('click', () => oeffneMenue(menue.hidden));
+  daneben.addEventListener('click', () => oeffneMenue(false));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menue.hidden) { oeffneMenue(false); menueknopf.focus(); }
   });
-  const neuKnopf = document.getElementById('neu');
-  neuKnopf.addEventListener('click', () => { speicher.clear(); zeige(); });
+  document.getElementById('neu').addEventListener('click', () => { oeffneMenue(false); speicher.clear(); zeige(); });
+  const markiereJahr = () => jahrliste.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.value) === zustand.jahr)));
+  function waehleJahr(jahr) {
+    oeffneMenue(false);
+    if (jahr === zustand.jahr) return;
+    zustand.jahr = jahr;
+    zustand.filter = { monat: '', art: '' };
+    markiereJahr();
+    zeige();
+  }
 
   const navigation = document.getElementById('reiter');
   REITER.forEach((r) => navigation.append(el('button', { type: 'button', 'data-id': r.id, onclick: () => { zustand.reiter = r.id; zeige(); } },
@@ -138,14 +153,14 @@
     if (d.status === 'ok') return null;
     if (d.status === 'schluessel') {
       return el('div', { class: 'karte' }, el('p', {}, 'Etsy ist noch nicht eingerichtet.'),
-        el('p', { class: 'leise' }, 'Trage zuerst Keystring und Shared Secret in den Skripteigenschaften ein. Danach hier auf ↻ tippen. Die Schritte stehen in der Anleitung.'));
+        el('p', { class: 'leise' }, 'Trage zuerst Keystring und Shared Secret in den Skripteigenschaften ein. Danach oben rechts im Menü auf ↻ tippen. Die Schritte stehen in der Anleitung.'));
     }
     if (d.status === 'google') {
       return el('div', { class: 'karte' }, el('p', {}, 'Für Etsy fehlt noch eine Berechtigung bei Google.'),
-        el('p', { class: 'leise' }, 'Setze bei Google das Häkchen für die Verbindung zu einem externen Dienst und bestätige. Danach hier auf ↻ tippen.'),
+        el('p', { class: 'leise' }, 'Setze bei Google das Häkchen für die Verbindung zu einem externen Dienst und bestätige. Danach oben rechts im Menü auf ↻ tippen.'),
         el('a', { class: 'knopf', href: d.link, target: '_blank', rel: 'noopener noreferrer' }, 'Bei Google freigeben'));
     }
-    return el('div', { class: 'karte' }, el('p', {}, 'Verbinde die App mit deinem Etsy-Shop, am besten am PC. Sie darf nur lesen. Danach hier auf ↻ tippen.'),
+    return el('div', { class: 'karte' }, el('p', {}, 'Verbinde die App mit deinem Etsy-Shop, am besten am PC. Sie darf nur lesen. Danach oben rechts im Menü auf ↻ tippen.'),
       el('a', { class: 'knopf', href: d.link, target: '_blank', rel: 'noopener noreferrer' }, 'Mit Etsy verbinden'));
   }
 
@@ -537,13 +552,14 @@
 
   // ---------- Start ----------
   function bedienung(sichtbar) {
-    [jahrwahl, neuKnopf, navigation].forEach((e) => { e.hidden = !sichtbar; });
+    oeffneMenue(false);
+    [menueknopf, navigation].forEach((e) => { e.hidden = !sichtbar; });
   }
 
   function starte({ jahre, jahr }) {
     zustand.jahr = jahr;
-    jahrwahl.replaceChildren(...jahre.map((j) => el('option', { value: j }, String(j))));
-    jahrwahl.value = jahr;
+    jahrliste.replaceChildren(...jahre.map((j) => el('button', { type: 'button', value: j, onclick: () => waehleJahr(Number(j)) }, String(j))));
+    markiereJahr();
     bedienung(true);
     zeige();
   }
