@@ -242,6 +242,29 @@ ol.rang { padding: 4px 14px 4px 34px; }
 .rang span small { display: block; }
 .rang .wenig { color: var(--leise); font-size: 13px; font-weight: 400; }
 .rang p { margin: 6px 0 0; }
+/* Kalkulation */
+.knopf.hell { border: 1px solid #b9b1a4; background: var(--flaeche); color: var(--text); font-weight: 600; }
+.felder { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; align-items: end; }
+.felder.ganz { grid-column: 1 / -1; }
+.feld { display: block; min-width: 0; }
+.feld > span { display: block; margin-bottom: 3px; font-size: 13px; line-height: 1.3; color: var(--leise); }
+.feld input, .feld select { width: 100%; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid #8d877c; border-radius: 10px; background: #fff; }
+.feld input[aria-invalid="true"] { border: 2px solid var(--rot); }
+.paar { display: flex; gap: 6px; }
+.paar > * { flex: 1; }
+.haken { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.haken input { flex: none; width: 22px; height: 22px; accent-color: var(--text); }
+.entfernen { grid-column: 1 / -1; justify-self: end; min-height: 44px; margin: -6px 0 -8px; padding: 0 8px; border: 0; background: none; color: var(--rot); font-weight: 600; }
+.knoepfe { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.knoepfe .knopf { padding: 0 8px; }
+label.knopf { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+label.knopf:focus-within { outline: 2px solid var(--einnahmen); outline-offset: 2px; }
+.verdeckt { position: absolute; inset: 0; width: 100%; opacity: 0; pointer-events: none; }
+.gespeichert { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.gespeichert > div { flex: 1 1 100%; overflow-wrap: anywhere; }
+.gespeichert small { display: block; color: var(--leise); font-size: 13px; }
+.gespeichert .knopf { flex: 1; padding: 0 8px; }
+main p:empty { display: none; }
 .aufrufe .summe { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .aufrufe .summe b { font-size: 24px; line-height: 1.2; }
 .aufrufe ul { list-style: none; margin: 6px 0 10px; padding: 0; }
@@ -268,17 +291,6 @@ dt { color: var(--leise); min-width: 0; }
 dt small { display: block; font-size: 12px; }
 dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 30%; }
 .schaetzung { background: var(--gelb); border-radius: 4px; padding: 0 4px; }
-
-.rollen { overflow-x: auto; margin-bottom: 12px; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 12px; -webkit-overflow-scrolling: touch; }
-table { border-collapse: separate; border-spacing: 0; font-size: 14px; min-width: 100%; }
-th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--linie); font-variant-numeric: tabular-nums; vertical-align: top; }
-tr:last-child > * { border-bottom: 0; }
-thead th { font-size: 12px; line-height: 1.25; color: var(--leise); min-width: 88px; vertical-align: bottom; }
-th:first-child { position: sticky; left: 0; background: var(--flaeche); text-align: left; min-width: 116px; max-width: 150px; font-weight: 500; border-right: 1px solid var(--linie); }
-tr.abschnitt th { background: #ebe7df; font-weight: 600; }
-tr.abschnitt td { background: #ebe7df; }
-tr.summe > * { font-weight: 700; }
-td.schaetzung { border-radius: 0; padding: 9px 10px; }
 
 .legende { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin-bottom: 6px; }
 .legende i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; }

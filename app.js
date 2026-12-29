@@ -11,13 +11,14 @@
     { id: 'produktuebersicht', titel: 'Produktübersicht', kurz: 'Produkt\u00adübersicht', icon: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
       deckblatt: 'produktblatt', seiten: [['vergleich', 'Vergleich']] },
     { id: 'produkte', titel: 'Produkte', kurz: 'Produkte', icon: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9' },
-    { id: 'deckungsbeitrag', titel: 'Kalkulation', kurz: 'Kalku\u00adlation', icon: 'M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01' },
+    { id: 'kostenrechner', titel: 'Kalkulation', kurz: 'Kalku\u00adlation', icon: 'M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01',
+      deckblatt: 'rechner', seiten: [['deckungsbeitrag', 'Deckungsbeitrag']] },
     { id: 'einstellungen', titel: 'Einstellungen', kurz: 'Einstel\u00adlungen', icon: 'M3 7h9M18 7h3M3 17h3M12 17h9M12 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0' },
   ];
   const OHNE_FILTER = { monat: '', art: '', suche: '' };
   // produktMonat: der Monat im Reiter Produkte, produktZeitraum: ob dessen Auswertungen für 'monat' oder 'jahr' gelten.
   // monat und laufend: "JJJJ-MM", der gewählte und der aktuelle Monat. jahre: aufsteigend.
-  const zustand = { reiter: 'uebersicht', jahre: [], jahr: null, monat: null, laufend: null, seite: { buchhaltung: 'gesamtjahr', produktuebersicht: 'produktblatt' }, produkt: null, produktMonat: null, produktZeitraum: 'monat', filter: OHNE_FILTER };
+  const zustand = { reiter: 'uebersicht', jahre: [], jahr: null, monat: null, laufend: null, seite: { buchhaltung: 'gesamtjahr', produktuebersicht: 'produktblatt', kostenrechner: 'rechner' }, produkt: null, produktMonat: null, produktZeitraum: 'monat', filter: OHNE_FILTER };
   const speicher = new Map();
   const inhalt = document.getElementById('inhalt');
   let auftrag = 0;
@@ -66,9 +67,9 @@
     if (antwort.fehler === 'Kein Zugriff') throw new KeinZugriff('Der Schlüssel wurde nicht angenommen.');
     throw new Error(antwort.fehler || 'Unbekannter Fehler');
   }
-  const OHNE_JAHR = ['produkte', 'angebote', 'fotoauswahl', 'artikelaufrufe', 'versand', 'bewertungen', 'belege'];
+  const OHNE_JAHR = ['produkte', 'angebote', 'fotoauswahl', 'artikelaufrufe', 'versand', 'bewertungen', 'belege', 'saetze', 'kalkulationen'];
   // Ansichten, die anders heißen als ihr Abruf. null: Die Ansicht lädt selbst oder braucht keine Daten.
-  const ABRUF = { uebersicht: null, einstellungen: null, gesamtjahr: 'uebersicht', ausgaben: 'buchungen', produktblatt: 'diagramm', vergleich: 'diagramm', produkt: null, produkte: 'artikelaufrufe' };
+  const ABRUF = { uebersicht: null, einstellungen: null, gesamtjahr: 'uebersicht', ausgaben: 'buchungen', produktblatt: 'diagramm', vergleich: 'diagramm', produkt: null, produkte: 'artikelaufrufe', rechner: 'saetze' };
   /** jahrMonat ("JJJJ-MM") nur für Werte eines Monats, sonst gilt das genannte oder das gewählte Jahr. */
   async function hole(teil, jahrMonat, nurJahr) {
     const [jahr, monat] = jahrMonat ? jahrMonat.split('-').map(Number) : [nurJahr || zustand.jahr];
@@ -192,12 +193,13 @@
     buchungen: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
     monate: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
     ausgaben: 'M4 6h15M4 12h10M4 18h6',
+    deckungsbeitrag: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
   };
   const wege = (reiter) => el('div', { class: 'wege' }, reiter.seiten.map(([id, name]) => el('button', { type: 'button', onclick: () => oeffneSeite(id) },
     svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: SEITENICON[id] })), name)));
   /** Deckblatt der Buchhaltung: Kacheln zu den Unterseiten. Unterseite: Weg zurück und ihr Name. */
   function seitenkopf(reiter, teil) {
-    if (teil === reiter.deckblatt) return reiter.id === 'buchhaltung' ? el('div', {}, wege(reiter), belegHinweis) : null; // Die Produktübersicht setzt ihre Kachel selbst.
+    if (teil === reiter.deckblatt) return reiter.id === 'buchhaltung' ? el('div', {}, wege(reiter), belegHinweis) : null; // Produktübersicht und Kalkulation setzen ihre Kachel selbst.
     const seite = reiter.seiten.find(([id]) => id === teil);
     return el('div', { class: 'seitenkopf' }, el('button', { type: 'button', onclick: () => oeffneSeite(reiter.deckblatt) }, `‹ ${reiter.titel}`),
       el('h2', {}, teil === 'produkt' ? zustand.produkt : reiter.id === 'buchhaltung' ? `${seite[1]} ${zustand.jahr}` : seite[1]));
@@ -629,7 +631,9 @@
       ];
     },
 
-    deckungsbeitrag: (d) => [jahreshinweis(d), ...blattansicht(d)],
+    rechner: rechnerAnsicht,
+
+    deckungsbeitrag: (d) => [jahreshinweis(d), ...blattkarten(d)],
 
     produktblatt(d) {
       const reihe = nachGewinn(d.produkte);
@@ -1171,24 +1175,400 @@
     beende();
     return teile;
   }
-  function blattansicht(blatt) {
-    const { zeilen, geschaetzt } = blatt;
-    const teile = zerlege(blatt).map((t) => (t.art === 'tabelle' ? baueTabelle(t) : t.art === 'werte' ? el('div', { class: 'karte' }, werteliste(t.werte))
-      : t.art === 'titel' ? el('h2', {}, t.text) : el('p', { class: 'leise' }, t.text)));
-    if (geschaetzt.some((z, i) => z.some((g, s) => g && zeilen[i][s]))) {
-      teile.splice(1, 0, el('p', { class: 'leise' }, el('span', { class: 'schaetzung' }, 'Gelb'), ' = Schätzung, bitte prüfen.'));
+
+  // ---------- Kalkulation ----------
+  const STUNDENSATZ = 'mstdruck_stundensatz';
+  const neuesTeil = () => ({ name: '', material: 'PLA', sorte: '', preisKg: '', menge: '', einheit: 'g', std: '', min: '' });
+  const neueRechnung = () => ({ id: null, name: '', art: 'etsy', versand: true, teile: [neuesTeil()], stueck: '1', arbeit: '', satz: localStorage.getItem(STUNDENSATZ) || '', weg: 'preis', preis: '', wunsch: '', porto: '' });
+  // Die Eingaben bleiben beim Wechsel der Reiter stehen. Zahlen stehen hier so, wie sie getippt wurden.
+  let rechnung = neueRechnung();
+  let ungespeichert = false;
+
+  /** Getippte Zahl. Leer ist null, Unlesbares NaN. "1.234" ohne Komma ist mehrdeutig und gilt deshalb als unlesbar. */
+  function zahl(text) {
+    const t = String(text).trim();
+    if (!t) return null;
+    if (/^(\d+|\d{1,3}(\.\d{3})+),\d*$/.test(t)) return Number(t.replace(/\./g, '').replace(',', '.'));
+    return /^\d+(\.\d{1,2})?$/.test(t) ? Number(t) : NaN;
+  }
+  const alsText = (z) => (z === null || z === undefined ? '' : z.toLocaleString('de-DE', { useGrouping: false, maximumFractionDigits: 4 }));
+
+  /**
+   * Rechnet wie das Blatt "2 Kalkulation", dazu Arbeitszeit, Stückzahl und der Weg vom Wunschgewinn zum Preis.
+   * Alle Beträge gelten für die ganze Bestellung, preis je Stück. fehlt: Sätze ohne Wert. falsch: unlesbare Eingaben.
+   */
+  function kalkuliere(r, saetze) {
+    const fehlt = new Set(), falsch = [];
+    const satz = (id) => {
+      const s = saetze.find((x) => x.id === id);
+      if (!s || s.wert === null) fehlt.add(s ? `${s.name} (Blatt "${s.blatt}")` : id);
+      return s && s.wert !== null ? s.wert : 0;
+    };
+    const lies = (text, name) => {
+      const z = zahl(text);
+      if (Number.isNaN(z)) falsch.push(name);
+      return z || 0;
+    };
+    const stueck = lies(r.stueck, 'Stückzahl');
+    if (!Number.isNaN(zahl(r.stueck)) && !(Number.isInteger(stueck) && stueck >= 1)) falsch.push('Stückzahl');
+    let filament = 0, gramm = 0, stunden = 0;
+    r.teile.forEach((t, i) => {
+      const name = t.name.trim() || `Bauteil ${i + 1}`;
+      const menge = lies(t.menge, `Menge bei ${name}`);
+      stunden += lies(t.std, `Stunden bei ${name}`) + lies(t.min, `Minuten bei ${name}`) / 60;
+      const kg = t.material === 'andere' ? lies(t.preisKg, `Preis je kg bei ${name}`) : 0;
+      if (!menge) return;
+      if (t.material === 'andere' && zahl(t.preisKg) === null) falsch.push(`Preis je kg bei ${name}`);
+      const g = t.einheit === 'm' ? menge * satz('gramm') : menge;
+      gramm += g;
+      filament += (g / 1000) * (t.material === 'PLA' ? satz('pla') : t.material === 'TPU' ? satz('tpu') : kg);
+    });
+    const etsy = r.art === 'etsy', versand = etsy && r.versand;
+    const minuten = lies(r.arbeit, 'Arbeitszeit'), stundensatz = lies(r.satz, 'Stundensatz');
+    const porto = versand ? lies(r.porto, 'Versand vom Käufer') : 0;
+    const posten = [
+      { name: 'Filament', wert: filament * stueck, farbe: KOSTENFARBEN[0] },
+      { name: 'Etsy-Gebühren', wert: 0, farbe: KOSTENFARBEN[1] },
+      { name: 'Paketmarke', wert: versand ? satz('paketmarke') : 0, farbe: KOSTENFARBEN[2] },
+      { name: 'Verpackung', wert: versand ? satz('verpackung') : 0, farbe: KOSTENFARBEN[3] },
+      { name: 'Strom und Verschleiß', wert: stunden ? stunden * stueck * satz('strom') : 0, farbe: KOSTENFARBEN[4] },
+      { name: 'Arbeitszeit', wert: (minuten / 60) * stundensatz, farbe: 'var(--neutral)' },
+    ];
+    const anteil = etsy ? satz('transaktion') + satz('zahlungAnteil') : 0;
+    const fest = etsy ? satz('zahlungFest') + stueck * satz('einstellen') : 0;
+    const eingabe = r.weg === 'preis' ? lies(r.preis, 'Preis') : lies(r.wunsch, 'Wunschgewinn');
+    const offen = zahl(r[r.weg === 'preis' ? 'preis' : 'wunsch']) === null; // Noch kein Preis oder Wunschgewinn.
+    let preis = null;
+    if (!offen) {
+      const ohneAnteil = posten.reduce((s, p) => s + p.wert, 0) + fest;
+      // Die Prozente fallen auf den Preis selbst an, deshalb teilen statt aufschlagen. Auf ganze Cent aufrunden, damit der Wunschgewinn erreicht wird.
+      preis = r.weg === 'preis' ? eingabe : Math.max(0, Math.ceil((((eingabe + ohneAnteil) / (1 - anteil) - porto) / stueck) * 100 - 1e-6) / 100);
     }
-    return teile;
+    const einnahme = preis === null ? null : preis * stueck + porto;
+    posten[1].wert = etsy ? fest + anteil * (einnahme || 0) : 0;
+    const kosten = posten.reduce((s, p) => s + p.wert, 0);
+    return { fehlt: [...fehlt], falsch: [...new Set(falsch)], posten, kosten, preis, einnahme, gewinn: einnahme === null ? null : einnahme - kosten, stueck, gramm: gramm * stueck, stunden: stunden * stueck, minuten, stundensatz, etsy };
   }
 
-  function baueTabelle({ kopf, zeilen }) {
-    const ab = kopf[0] === 'Nr.' ? 1 : 0;
-    return el('div', { class: 'rollen', tabindex: '0', role: 'region', 'aria-label': 'Tabelle, seitlich verschiebbar' }, el('table', {},
-      el('thead', {}, el('tr', {}, kopf.slice(ab).map((t) => el('th', { scope: 'col' }, t)))),
-      el('tbody', {}, zeilen.map((z) => (z.abschnitt
-        ? el('tr', { class: 'abschnitt' }, el('th', { scope: 'row' }, z.abschnitt), kopf.length > 1 && el('td', { colspan: kopf.length - 1 - ab }))
-        : el('tr', { class: z.zellen[ab].startsWith('Summe') ? 'summe' : null }, z.zellen.slice(ab).map((t, n) =>
-          (n ? el('td', { class: z.gelb[n + ab] && t ? 'schaetzung' : null }, t) : el('th', { scope: 'row' }, t)))))))));
+  /** Ergebnis als Karten. Fehlt ein Satz oder ist eine Eingabe unlesbar, gibt es bewusst keine Zahl. */
+  function ergebnis(r, saetze) {
+    const e = kalkuliere(r, saetze);
+    if (e.fehlt.length || e.falsch.length) {
+      return [
+        e.fehlt.length > 0 && el('div', { class: 'karte fehler' }, el('p', {}, el('b', {}, 'Kein Ergebnis, weil Sätze fehlen:')), el('ul', {}, e.fehlt.map((n) => el('li', {}, n))),
+          el('p', { class: 'leise' }, 'Die Zeile fehlt in der Produktübersicht, ist leer, keine gültige Zahl oder kommt mehrfach vor. Bitte dort prüfen und danach im Menü auf ↻ tippen.')),
+        e.falsch.length > 0 && el('p', { class: 'hinweis' }, `Bitte prüfe: ${e.falsch.join(', ')}. Schreibe Zahlen mit Komma und ohne Tausenderpunkt.`),
+      ];
+    }
+    const mehrere = e.stueck > 1;
+    const spitze = e.preis === null ? ['Kosten', e.kosten] : r.weg === 'gewinn' ? [mehrere ? 'Nötiger Preis je Stück' : 'Nötiger Preis', e.preis] : [e.gewinn < 0 ? 'Verlust' : mehrere ? 'Gewinn gesamt' : 'Gewinn', e.gewinn];
+    const luecke = [!e.gramm && 'das Gewicht', !e.stunden && 'die Druckzeit'].filter(Boolean);
+    return [
+      el('div', { class: 'haupt' }, el('div', { class: 'spitze' }, el('span', {}, spitze[0]), el('b', {}, euro(spitze[1])))),
+      luecke.length > 0 && el('p', { class: 'hinweis' }, `Noch nicht enthalten: ${luecke.join(' und ')}.`),
+      e.preis === null && el('p', { class: 'leise' }, `${r.weg === 'preis' ? 'Gib einen Preis ein, dann siehst du den Gewinn.' : 'Gib einen Wunschgewinn ein, dann siehst du den nötigen Preis.'}${e.etsy ? ' Bis dahin fehlen die prozentualen Etsy-Gebühren in den Kosten.' : ''}`),
+      e.minuten > 0 && !e.stundensatz && el('p', { class: 'hinweis' }, 'Die Arbeitszeit zählt nicht mit, weil kein Stundensatz eingetragen ist.'),
+      e.preis !== null && el('div', { class: 'werte' },
+        wertfeld(mehrere ? 'Einnahme gesamt' : 'Einnahme', euro(e.einnahme)), wertfeld(mehrere ? 'Kosten gesamt' : 'Kosten', euro(e.kosten)),
+        wertfeld(mehrere ? 'Gewinn gesamt' : 'Gewinn', euro(e.gewinn)), wertfeld('Gewinn vom Umsatz', prozent(e.gewinn, e.einnahme))),
+      mehrere && el('p', { class: 'leise' }, `Je Stück: ${euro(e.kosten / e.stueck)} Kosten${e.gewinn === null ? '' : `, ${euro(e.gewinn / e.stueck)} Gewinn`}.`),
+      r.weg === 'gewinn' && e.preis !== null && el('p', { class: 'leise' }, 'Der Preis ist auf den nächsten Cent aufgerundet.'),
+      r.art === 'privat' && e.gewinn > 0.004 && el('p', { class: 'hinweis' }, 'Einnahme in der Buchhaltung erfassen.'),
+      e.kosten > 0 && el('div', { class: 'karte preis' }, el('h3', {}, 'Kosten'),
+        el('div', { class: 'preisbalken', 'aria-hidden': 'true' }, e.posten.filter((p) => p.wert > 0).map((p) => el('i', { style: `flex:${p.wert} 1 0;background:${p.farbe}` }))),
+        el('ul', {}, e.posten.filter((p) => p.wert > 0).map((p) => el('li', {}, el('span', {}, el('i', { style: `background:${p.farbe}` }), p.name), el('b', {}, euro(p.wert)), el('small', {}, prozent(p.wert, e.kosten)))),
+          el('li', { class: 'ergebnis' }, el('span', {}, 'Kosten gesamt'), el('b', {}, euro(e.kosten)), el('small', {}, ''))),
+        el('p', { class: 'leise' }, `${alsText(Math.round(e.gramm * 10) / 10)} g Filament, ${alsText(Math.round(e.stunden * 100) / 100)} Druckstunden${mehrere ? ` für ${e.stueck} Stück` : ''}.`)),
+    ];
+  }
+
+  /** Knopf, der vor dem Ausführen nachfragt, wenn noetig() es verlangt. Der zweite Tipp bestätigt. */
+  function sicherKnopf(text, frage, tue, noetig = () => true) {
+    let sicher = false;
+    const setze = (an) => { sicher = an; knopf.textContent = an ? frage : text; };
+    const knopf = el('button', { class: 'knopf hell', type: 'button', onblur: () => setze(false), onclick: () => {
+      if (!sicher && noetig()) return setze(true);
+      setze(false);
+      tue(knopf);
+    } }, text);
+    return knopf;
+  }
+
+  /** Deckblatt der Kalkulation. Nur das Ergebnis wird beim Tippen neu gezeichnet, die Felder behalten so den Cursor. */
+  function rechnerAnsicht({ saetze }) {
+    const r = rechnung;
+    const ausgabe = el('div'), teile = el('div'), etsyFelder = el('div'), wegFelder = el('div'), speicherblock = el('div');
+    const meldung = el('p', { class: 'leise', role: 'status' });
+    const rechne = () => ausgabe.replaceChildren(...ergebnis(r, saetze).filter(Boolean));
+    const geaendert = () => { ungespeichert = true; rechne(); };
+    const eingabe = (ziel, name, attribute = {}) => el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', value: ziel[name], ...attribute, oninput: (e) => {
+      ziel[name] = e.target.value;
+      if (e.target.inputMode === 'decimal') e.target.setAttribute('aria-invalid', String(Number.isNaN(zahl(ziel[name]))));
+      if (name === 'satz' && !Number.isNaN(zahl(r.satz))) localStorage.setItem(STUNDENSATZ, r.satz.trim());
+      geaendert();
+    } });
+    const feld = (text, ...inhalt) => el('label', { class: 'feld' }, el('span', {}, text), inhalt);
+    const textfeld = { inputmode: 'text', maxlength: 60 };
+    const auswahl = (ziel, name, werte, danach = () => {}, titel) => el('select', { 'aria-label': titel, onchange: (e) => { ziel[name] = e.target.value; danach(); geaendert(); } },
+      werte.map(([wert, text]) => el('option', { value: wert, selected: ziel[name] === wert }, text)));
+    const umschalter = (titel, name, werte, danach) => {
+      const block = el('div', { class: 'schalter', role: 'group', 'aria-label': titel }, werte.map(([wert, text]) => el('button', { type: 'button', value: wert, onclick: () => { r[name] = wert; markiere(); danach(); geaendert(); } }, text)));
+      const markiere = () => block.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === r[name])));
+      markiere();
+      return block;
+    };
+
+    const zeichneEtsy = () => {
+      etsyFelder.replaceChildren(r.art === 'etsy' ? el('label', { class: 'haken' }, el('input', { type: 'checkbox', checked: r.versand, onchange: (e) => { r.versand = e.target.checked; zeichneWeg(); geaendert(); } }), 'mit Versand (Paketmarke und Verpackung)')
+        : el('p', { class: 'leise' }, 'Ohne Paketmarke, Verpackung und Etsy-Gebühren.'));
+    };
+    const zeichneWeg = () => wegFelder.replaceChildren(el('div', { class: 'karte felder' },
+      r.weg === 'preis' ? feld('Preis je Stück (€)', eingabe(r, 'preis')) : feld('Wunschgewinn gesamt (€)', eingabe(r, 'wunsch')),
+      r.art === 'etsy' && r.versand ? feld('Versand, vom Käufer gezahlt (€)', eingabe(r, 'porto', { placeholder: '0' })) : ''));
+    const zeichneTeile = () => teile.replaceChildren(...r.teile.map((t, i) => {
+      const andere = el('div', { class: 'felder ganz', hidden: t.material !== 'andere' }, feld('Welches Material?', eingabe(t, 'sorte', { ...textfeld, placeholder: 'z. B. PETG' })), feld('Preis je kg (€)', eingabe(t, 'preisKg')));
+      return el('div', { class: 'karte felder', role: 'group', 'aria-label': `Bauteil ${i + 1}` },
+        feld(`Bauteil ${i + 1}`, eingabe(t, 'name', { ...textfeld, placeholder: 'z. B. Box' })),
+        feld('Material', auswahl(t, 'material', [['PLA', 'PLA'], ['TPU', 'TPU'], ['andere', 'Anderes']], () => { andere.hidden = t.material !== 'andere'; })),
+        andere,
+        el('div', { class: 'feld' }, el('span', {}, t.einheit === 'm' ? 'Länge' : 'Gewicht'), el('div', { class: 'paar' }, eingabe(t, 'menge', { 'aria-label': `Menge Bauteil ${i + 1}` }),
+          auswahl(t, 'einheit', [['g', 'g'], ['m', 'm']], zeichneTeile, 'Gramm oder Meter'))),
+        el('div', { class: 'feld' }, el('span', {}, 'Druckzeit (Std. : Min.)'), el('div', { class: 'paar' }, eingabe(t, 'std', { 'aria-label': `Stunden Bauteil ${i + 1}`, placeholder: 'Std.' }), eingabe(t, 'min', { 'aria-label': `Minuten Bauteil ${i + 1}`, placeholder: 'Min.' }))),
+        r.teile.length > 1 && el('button', { class: 'entfernen', type: 'button', 'aria-label': `Bauteil ${i + 1} entfernen`, onclick: () => { r.teile.splice(i, 1); zeichneTeile(); geaendert(); } }, 'Entfernen'));
+    }));
+
+    const datei = el('input', { type: 'file', class: 'verdeckt', onchange: async () => {
+      const [f] = datei.files;
+      if (!f) return;
+      meldung.className = 'leise';
+      meldung.textContent = 'Datei wird gelesen …';
+      try {
+        const platten = await lies3mf(f);
+        const neue = platten.flatMap((p) => p.teile);
+        const vorhanden = r.teile.filter((t) => t.name || t.menge || t.std || t.min);
+        if (vorhanden.length + neue.length > 50) throw new Error('Mehr als 50 Bauteile sind nicht möglich.');
+        r.teile = [...vorhanden, ...neue];
+        if (r === rechnung && !ausgabe.isConnected) return zeige(); // Die Ansicht wurde inzwischen neu gezeichnet.
+        zeichneTeile();
+        geaendert();
+        meldung.textContent = `Übernommen aus "${f.name}": ${platten.length === 1 ? '1 Platte' : `${platten.length} Platten`}. Die Werte gelten für 1 Stück und bleiben änderbar.${
+          neue.some((t) => t.material === 'andere') ? ' Bitte trage beim anderen Material den Preis je kg ein.' : ''}`;
+      } catch (x) {
+        meldung.className = 'hinweis';
+        meldung.textContent = x instanceof Lesefehler || x.message.startsWith('Mehr als') ? x.message : 'Die Datei konnte nicht gelesen werden. Liegt sie in Google Drive oder iCloud, lade sie zuerst auf das Gerät und versuche es noch einmal.';
+      } finally {
+        datei.value = ''; // Sonst löst dieselbe Datei kein zweites Mal aus.
+      }
+    } });
+
+    const leeren = () => { rechnung = neueRechnung(); ungespeichert = false; zeige(); };
+    zeichneEtsy();
+    zeichneWeg();
+    zeichneTeile();
+    rechne();
+    zeichneSpeicher(speicherblock, r);
+    const anzeige = (s) => (s.wert === null ? 'fehlt' : s.art === 'prozent' ? s.wert.toLocaleString('de-DE', { style: 'percent', maximumFractionDigits: 2 }) : s.art === 'gramm' ? `${alsText(s.wert)} g` : euro(s.wert));
+    return [
+      umschalter('Art der Kalkulation', 'art', [['etsy', 'Etsy-Bestellung'], ['privat', 'Privat']], () => { zeichneEtsy(); zeichneWeg(); }),
+      etsyFelder,
+      el('h2', {}, 'Bauteile für 1 Stück'), teile,
+      el('div', { class: 'knoepfe' }, el('button', { class: 'knopf hell', type: 'button', onclick: () => { if (r.teile.length >= 50) return; r.teile.push(neuesTeil()); zeichneTeile(); geaendert(); } }, 'Bauteil hinzufügen'),
+        el('label', { class: 'knopf hell' }, datei, 'Datei einlesen')),
+      meldung,
+      el('p', { class: 'leise' }, 'Einlesen geht mit geslicten Dateien aus Bambu Studio (".gcode.3mf"). Die Datei bleibt auf deinem Gerät.'),
+      el('h2', {}, 'Bestellung'),
+      el('div', { class: 'karte felder' }, feld('Stückzahl', eingabe(r, 'stueck')), feld('Arbeitszeit gesamt (Min.)', eingabe(r, 'arbeit')), feld('Stundensatz (€)', eingabe(r, 'satz', { placeholder: 'darf leer sein' }))),
+      umschalter('Rechenweg', 'weg', [['preis', 'Preis → Gewinn'], ['gewinn', 'Wunschgewinn → Preis']], zeichneWeg),
+      wegFelder,
+      el('h2', {}, 'Ergebnis'), ausgabe,
+      klappe('Verwendete Sätze', werteliste(saetze.map((s) => [s.name, anzeige(s), '', s.geschaetzt])),
+        saetze.some((s) => s.geschaetzt) && el('p', { class: 'leise' }, el('span', { class: 'schaetzung' }, 'Gelb'), ' = Schätzung, bitte prüfen.'),
+        el('p', { class: 'leise' }, 'Aus deiner Produktübersicht, Blätter "2 Kalkulation" und "1 Produktdaten". Etsys Prozente gelten für Preis und Versand vom Käufer, die Einstellgebühr je Stück. Etsy Ads sind nicht enthalten.')),
+      el('h2', {}, 'Speichern'), speicherblock,
+      sicherKnopf('Neue Kalkulation', 'Eingaben verwerfen?', leeren, () => ungespeichert),
+      el('div', { class: 'abstand' }, wege(REITER.find((x) => x.id === 'kostenrechner'))),
+    ];
+  }
+
+  /** Name, Speichern und die Liste der gespeicherten Kalkulationen. */
+  function zeichneSpeicher(block, r) {
+    const status = el('p', { class: 'leise', role: 'status' });
+    const liste = el('div');
+    let alle = null;
+    const gleich = () => alle && alle.find((k) => k.name.toLowerCase() === r.name.trim().toLowerCase());
+    const name = el('input', { type: 'text', maxlength: 60, autocomplete: 'off', value: r.name, 'aria-label': 'Name der Kalkulation', placeholder: 'Name, z. B. Rillenbox Single', oninput: () => { r.name = name.value; } });
+    /** Führt eine Änderung am Server aus und zeigt danach dessen Liste. */
+    const sende = async (knopf, aktion, werte, fertig) => {
+      knopf.disabled = true;
+      status.textContent = 'Einen Moment …';
+      try {
+        const d = await server(aktion, werte);
+        speicher.set('kalkulationen', Promise.resolve(d));
+        alle = d.kalkulationen;
+        zeichne();
+        status.textContent = fertig;
+        return true;
+      } catch (f) {
+        status.textContent = f.message;
+        return false;
+      } finally {
+        knopf.disabled = false;
+      }
+    };
+    const speichern = sicherKnopf('Speichern', 'Vorhandene überschreiben?', async (knopf) => {
+      const titel = r.name.trim();
+      if (!titel) { status.textContent = 'Bitte gib zuerst einen Namen ein.'; return name.focus(); }
+      const n = (text) => zahl(text);
+      const werte = { name: titel, art: r.art, versand: r.versand, weg: r.weg, stueck: n(r.stueck), arbeit: n(r.arbeit), satz: n(r.satz), preis: n(r.preis), wunsch: n(r.wunsch), porto: n(r.porto),
+        teile: r.teile.map((t) => ({ ...t, preisKg: n(t.preisKg), menge: n(t.menge), std: n(t.std), min: n(t.min) })) };
+      // JSON macht aus NaN ein leeres Feld. Eine unlesbare Zahl darf aber nicht still verloren gehen.
+      if ([werte, ...werte.teile].some((o) => Object.values(o).some(Number.isNaN))) { status.textContent = 'Nicht gespeichert: Eine Zahl ist nicht lesbar. Bitte prüfe die Felder mit rotem Rand.'; return; }
+      const vorhanden = gleich();
+      ungespeichert = false;
+      if (!await sende(knopf, 'kalkulationSpeichern', { id: vorhanden ? vorhanden.id : null, eingabe: werte }, `"${titel}" ist gespeichert.`)) ungespeichert = true;
+    }, () => Boolean(gleich()));
+    const oeffne = (k) => {
+      rechnung = { ...neueRechnung(), name: k.name, art: k.art, versand: k.versand, weg: k.weg, stueck: alsText(k.stueck), arbeit: alsText(k.arbeit), satz: alsText(k.satz), preis: alsText(k.preis), wunsch: alsText(k.wunsch), porto: alsText(k.porto),
+        teile: k.teile.map((t) => ({ ...t, preisKg: alsText(t.preisKg), menge: alsText(t.menge), std: alsText(t.std), min: alsText(t.min) })) };
+      ungespeichert = false;
+      zeige();
+    };
+    const zeichne = () => liste.replaceChildren(...(alle.length ? alle.map((k) => el('div', { class: 'karte gespeichert' },
+      el('div', {}, el('b', {}, k.name), el('small', {}, `${k.art === 'etsy' ? 'Etsy' : 'Privat'} · ${new Date(k.zeit).toLocaleDateString('de-DE')}`)),
+      sicherKnopf('Öffnen', 'Eingaben verwerfen?', () => oeffne(k), () => ungespeichert),
+      sicherKnopf('Löschen', 'Wirklich löschen?', (knopf) => sende(knopf, 'kalkulationLoeschen', { id: k.id }, `"${k.name}" ist gelöscht.`)))) : [el('p', { class: 'leise' }, 'Noch nichts gespeichert.')]));
+    liste.append(el('p', { class: 'leise' }, 'Gespeicherte Kalkulationen werden geladen …'));
+    // Erst nach dem Laden ist bekannt, welche Namen es schon gibt.
+    speichern.disabled = true;
+    const lade = () => hole('kalkulationen').then((d) => { alle = d.kalkulationen; speichern.disabled = false; zeichne(); })
+      .catch((f) => liste.replaceChildren(fehlerkarte('Die gespeicherten Kalkulationen konnten nicht geladen werden.', f), el('button', { class: 'knopf hell', type: 'button', onclick: lade }, 'Erneut versuchen')));
+    lade();
+    block.replaceChildren(el('div', { class: 'eingabe' }, name, speichern), status, liste, el('p', { class: 'leise' }, 'Gespeichert werden deine Eingaben. Beim Öffnen rechnet die App mit den aktuellen Sätzen.'));
+  }
+
+  // ---------- Datei aus Bambu Studio ----------
+  class Lesefehler extends Error {}
+  const KEINE_3MF = 'Das ist keine lesbare 3MF-Datei. Wähle eine Datei mit der Endung ".gcode.3mf" aus Bambu Studio.';
+  const NICHT_GESLICT = 'In dieser Datei stehen kein Gewicht und keine Druckzeit. Slice das Modell in Bambu Studio und exportiere dort die geslicte Datei (Endung ".gcode.3mf"). Eine normal gespeicherte Projektdatei reicht nicht.';
+
+  /**
+   * Liest Gewicht, Druckzeit und Material je Platte. Eine 3MF-Datei ist ein ZIP-Archiv, gebraucht wird nur "Metadata/slice_info.config".
+   * Vom Rest wird nichts geladen, auch große Dateien gehen deshalb schnell. Liefert [{ teile }] mit Bauteilen für den Rechner.
+   */
+  async function lies3mf(datei) {
+    const xml = await liesAusZip(datei, 'Metadata/slice_info.config', 2e6);
+    if (xml === null) throw new Lesefehler(NICHT_GESLICT);
+    const dokument = new DOMParser().parseFromString(xml, 'application/xml');
+    if (dokument.querySelector('parsererror')) throw new Lesefehler('Die Angaben zum Druck in dieser Datei sind beschädigt.');
+    const platten = [...dokument.querySelectorAll('plate')];
+    if (!platten.length) throw new Lesefehler(NICHT_GESLICT);
+    const wert = (text) => { const z = text ? Number(text) : NaN; return z >= 0 && z < 1e6 ? z : null; };
+    return platten.map((platte, i) => {
+      const angabe = (name) => { const m = [...platte.querySelectorAll('metadata')].find((x) => x.getAttribute('key') === name); return m ? m.getAttribute('value') : null; };
+      const sekunden = wert(angabe('prediction'));
+      const filamente = [...platte.querySelectorAll('filament')].map((f) => ({ typ: (f.getAttribute('type') || '').trim(), g: wert(f.getAttribute('used_g')), m: wert(f.getAttribute('used_m')) })).filter((f) => f.g || f.m);
+      if (!sekunden || !filamente.length) throw new Lesefehler(`Bei Platte ${i + 1} fehlen Gewicht oder Druckzeit. Bitte slice in Bambu Studio alle Platten neu und exportiere die Datei noch einmal.`);
+      const objekte = [...new Set([...platte.querySelectorAll('object')].map((o) => (o.getAttribute('name') || '').replace(/\.(stl|step|stp|3mf|obj)$/i, '').trim()).filter(Boolean))];
+      const name = objekte.length === 1 ? objekte[0] : `Platte ${angabe('index') || i + 1}`;
+      const minuten = Math.round(sekunden / 6) / 10;
+      return { teile: filamente.map((f, n) => {
+        const material = f.typ.toUpperCase() === 'PLA' ? 'PLA' : /^TPU/i.test(f.typ) ? 'TPU' : 'andere';
+        return { ...neuesTeil(), name: (filamente.length > 1 ? `${name.slice(0, 44)}, Filament ${n + 1}` : name).slice(0, 60), material, sorte: material === 'andere' ? f.typ.slice(0, 60) : '',
+          menge: alsText(f.g || f.m), einheit: f.g ? 'g' : 'm',
+          std: n ? '' : alsText(Math.floor(minuten / 60)), min: n ? '' : alsText(Math.round((minuten % 60) * 10) / 10) }; // Die Druckzeit gilt für die ganze Platte und zählt nur einmal.
+      }) };
+    });
+  }
+
+  /** Text einer Datei im ZIP-Archiv, null, wenn sie fehlt. grenze: höchste Größe in Byte, auch nach dem Entpacken. */
+  async function liesAusZip(datei, gesucht, grenze) {
+    const lies = async (von, laenge) => {
+      if (!(von >= 0) || !(laenge >= 0) || von + laenge > datei.size) throw new Lesefehler(KEINE_3MF);
+      return new DataView(await datei.slice(von, von + laenge).arrayBuffer());
+    };
+    const lang = (d, i) => Number(d.getBigUint64(i, true));
+    const VOLL = 0xffffffff; // Der echte Wert steht dann im Zusatz für große Archive (ZIP64).
+    // Das Verzeichnis steht am Ende, dahinter höchstens noch ein Kommentar.
+    const beginn = Math.max(0, datei.size - 65557);
+    const ende = await lies(beginn, datei.size - beginn);
+    let e = ende.byteLength - 22;
+    while (e >= 0 && ende.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Lesefehler(KEINE_3MF);
+    let groesse = ende.getUint32(e + 12, true), ort = ende.getUint32(e + 16, true);
+    if (e >= 20 && ende.getUint32(e - 20, true) === 0x07064b50) {
+      const z = await lies(lang(ende, e - 12), 56);
+      if (z.getUint32(0, true) !== 0x06064b50) throw new Lesefehler(KEINE_3MF);
+      groesse = lang(z, 40);
+      ort = lang(z, 48);
+    }
+    if (groesse > 2e7) throw new Lesefehler(KEINE_3MF);
+    const v = await lies(ort, groesse);
+    for (let i = 0; i < v.byteLength;) {
+      if (i + 46 > v.byteLength || v.getUint32(i, true) !== 0x02014b50) throw new Lesefehler(KEINE_3MF);
+      const n = v.getUint16(i + 28, true), zusatz = v.getUint16(i + 30, true), kommentar = v.getUint16(i + 32, true);
+      if (i + 46 + n + zusatz > v.byteLength) throw new Lesefehler(KEINE_3MF);
+      const name = new TextDecoder().decode(new Uint8Array(v.buffer, i + 46, n)).replace(/\\/g, '/').replace(/^\//, '');
+      if (name.toLowerCase() === gesucht.toLowerCase()) {
+        const art = v.getUint16(i + 10, true);
+        const werte = [v.getUint32(i + 24, true), v.getUint32(i + 20, true), v.getUint32(i + 42, true)]; // Größe entpackt, gepackt, Ort
+        for (let p = i + 46 + n; p + 4 <= i + 46 + n + zusatz; p += 4 + v.getUint16(p + 2, true)) {
+          if (v.getUint16(p, true) !== 1) continue;
+          const bis = Math.min(p + 4 + v.getUint16(p + 2, true), i + 46 + n + zusatz);
+          let q = p + 4;
+          werte.forEach((w, k) => { if (w === VOLL && q + 8 <= bis) { werte[k] = lang(v, q); q += 8; } });
+        }
+        if ((v.getUint16(i + 8, true) & 1) || ![0, 8].includes(art) || werte[1] > grenze) throw new Lesefehler(KEINE_3MF);
+        const kopf = await lies(werte[2], 30);
+        if (kopf.getUint32(0, true) !== 0x04034b50) throw new Lesefehler(KEINE_3MF);
+        const start = werte[2] + 30 + kopf.getUint16(26, true) + kopf.getUint16(28, true);
+        const roh = await lies(start, werte[1]);
+        return new TextDecoder().decode(art === 0 ? roh : await entpacke(roh, grenze));
+      }
+      i += 46 + n + zusatz + kommentar;
+    }
+    return null;
+  }
+
+  /** Entpackt mit den Mitteln des Browsers und bricht ab, sobald mehr als grenze Byte herauskommen. */
+  async function entpacke(roh, grenze) {
+    let strom;
+    try {
+      strom = new DecompressionStream('deflate-raw');
+    } catch (f) {
+      throw new Lesefehler('Dieses Gerät kann die Datei nicht entpacken. Nötig ist iOS 16.4 oder neuer. Du kannst die Werte von Hand eintragen.');
+    }
+    const leser = new Blob([roh]).stream().pipeThrough(strom).getReader();
+    const stuecke = [];
+    let summe = 0;
+    try {
+      for (let s = await leser.read(); !s.done; s = await leser.read()) {
+        summe += s.value.byteLength;
+        if (summe > grenze) { leser.cancel().catch(() => {}); break; }
+        stuecke.push(s.value);
+      }
+    } catch (f) {
+      throw new Lesefehler('Diese Datei ist beschädigt und lässt sich nicht entpacken.');
+    }
+    if (summe > grenze) throw new Lesefehler(KEINE_3MF);
+    return new Uint8Array(await new Blob(stuecke).arrayBuffer());
+  }
+
+  // ---------- Deckungsbeitrag ----------
+  /** Ganzes Blatt als Karten. Bei "Pro Verkauf" steht jede Spalte für ein Produkt. */
+  function blattkarten(blatt) {
+    const teile = zerlege(blatt).flatMap((t) => {
+      if (t.art === 'tabelle') return t.kopf[0] === 'Pro Verkauf' ? spaltenkarten(t) : zeilenkarten(t);
+      return t.art === 'werte' ? [el('div', { class: 'karte' }, werteliste(t.werte))] : [t.art === 'titel' ? el('h2', {}, t.text) : el('p', { class: 'leise' }, t.text)];
+    });
+    if (blatt.geschaetzt.some((z, i) => z.some((g, s) => g && blatt.zeilen[i][s]))) teile.splice(1, 0, el('p', { class: 'leise' }, el('span', { class: 'schaetzung' }, 'Gelb'), ' = Schätzung, bitte prüfen.'));
+    return teile;
+  }
+  function spaltenkarten(t) {
+    const zeilen = t.zeilen.filter((z) => z.zellen);
+    const beitrag = zeilen.find((z) => z.zellen[0].startsWith('Deckungsbeitrag pro Verkauf'));
+    return [el('h2', {}, 'Pro Verkauf'), ...t.kopf.slice(1).map((name, i) => el('details', { class: 'aufklappbar' },
+      el('summary', {}, el('div', {}, el('b', {}, name)), beitrag && el('div', { class: 'betrag ' + (vorzeichen(alsZahl(beitrag.zellen[i + 1])) || '') }, beitrag.zellen[i + 1], el('small', {}, 'vor Werbung'))),
+      werteliste(zeilen.filter((z) => z.zellen[i + 1]).map((z) => [z.zellen[0], z.zellen[i + 1], '', z.gelb[i + 1]]))))];
   }
 
   // ---------- Diagramme ----------
