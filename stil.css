@@ -73,13 +73,13 @@ a.knopf { display: inline-flex; align-items: center; text-decoration: none; }
 .haupt dl div { border-color: #45413a; }
 .haupt dt { color: var(--banner); }
 .monatszeile { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-.monatszeile h2 { flex: none; margin: 0; }
+.monatszeile h2 { flex: none; margin: 0 -3px 0 0; }
 /* Die Schicht liegt über der ganzen Seite, die Monatswahl darüber: Tippen daneben schließt nur die Leiste. */
 .schicht { position: fixed; inset: 0; z-index: 7; touch-action: none; }
 .monatszeile, .leiste { position: relative; }
 .schicht:not([hidden]) ~ * { z-index: 8; }
-.monatszeile .monat { flex: 1; width: auto; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; font-size: 17px; font-weight: 700; border: 1px solid #8d877c; background: var(--flaeche); }
-.monat::after { content: ""; flex: none; width: 8px; height: 8px; margin-top: -4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.monatszeile .monat { flex: 1; width: auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0; font-size: 18px; font-weight: 700; text-align: left; border: 0; background: none; }
+.monat::after { content: ""; flex: none; width: 7px; height: 7px; margin-top: -4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .monat[aria-expanded="true"]::after { margin-top: 4px; transform: rotate(225deg); }
 .leiste { display: flex; gap: 6px; overflow-x: auto; margin: 0 -16px 10px; padding: 4px calc(50% - 30px); background: var(--grund); scrollbar-width: none; touch-action: pan-x; -webkit-overflow-scrolling: touch; }
 .leiste::-webkit-scrollbar { display: none; }
