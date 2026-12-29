@@ -7,13 +7,14 @@
   const REITER = [
     { id: 'uebersicht', titel: 'Übersicht', kurz: 'Übersicht', icon: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z' },
     { id: 'buchhaltung', titel: 'Buchhaltung', kurz: 'Buch\u00adhaltung', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
-      seiten: [['buchungen', 'Buchungen'], ['monate', 'Monatsübersicht']] },
+      seiten: [['gesamtjahr', 'Gesamtjahr'], ['buchungen', 'Buchungen'], ['monate', 'Monatsübersicht']] },
     { id: 'produktuebersicht', titel: 'Produktübersicht', kurz: 'Produkt\u00adübersicht', icon: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
       seiten: [['produktdaten', '1 Produktdaten'], ['kalkulation', '2 Kalkulation'], ['auswertung', '3 Auswertung mit Etsy Ads'], ['diagramm', '4 Diagramm']] },
     { id: 'produkte', titel: 'Produkte', kurz: 'Produkte', icon: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9' },
     { id: 'deckungsbeitrag', titel: 'Kalkulation', kurz: 'Kalku\u00adlation', icon: 'M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01' },
+    { id: 'einstellungen', titel: 'Einstellungen', kurz: 'Einstel\u00adlungen', icon: 'M3 7h9M18 7h3M3 17h3M12 17h9M12 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0' },
   ];
-  const zustand = { reiter: 'uebersicht', jahr: null, seite: { buchhaltung: 'buchungen', produktuebersicht: 'produktdaten' }, filter: { monat: '', art: '' } };
+  const zustand = { reiter: 'uebersicht', jahr: null, seite: { buchhaltung: 'gesamtjahr', produktuebersicht: 'produktdaten' }, filter: { monat: '', art: '' } };
   const speicher = new Map();
   const inhalt = document.getElementById('inhalt');
   let auftrag = 0;
@@ -63,15 +64,18 @@
     if (antwort.fehler === 'Kein Zugriff') throw new KeinZugriff('Der Schlüssel wurde nicht angenommen.');
     throw new Error(antwort.fehler || 'Unbekannter Fehler');
   }
-  const OHNE_JAHR = ['gewinn', 'etsyKennzahlen', 'produkte'];
+  const OHNE_JAHR = ['gewinn', 'etsyKennzahlen', 'produkte', 'artikelaufrufe'];
+  // Ansichten, die anders heißen als ihr Abruf. null: Die Ansicht lädt selbst oder braucht keine Daten.
+  const ABRUF = { uebersicht: null, einstellungen: null, gesamtjahr: 'uebersicht' };
   async function hole(teil) {
     const name = OHNE_JAHR.includes(teil) ? teil : teil + zustand.jahr;
     if (!speicher.has(name)) {
+      const benutzt = schluessel;
       const abruf = server('laden', { teil, jahr: zustand.jahr });
       speicher.set(name, abruf);
       abruf.catch((f) => {
         if (speicher.get(name) === abruf) speicher.delete(name);
-        if (f instanceof KeinZugriff) zeigeAnmeldung('Der gespeicherte Schlüssel gilt nicht mehr. Bitte gib den neuen ein.');
+        if (f instanceof KeinZugriff && benutzt === schluessel) zeigeAnmeldung('Der gespeicherte Schlüssel gilt nicht mehr. Bitte gib den neuen ein.');
       });
     }
     return speicher.get(name);
@@ -127,7 +131,8 @@
 
     setze(el('p', { class: 'leise' }, 'Wird geladen …'));
     try {
-      const daten = await hole(teil);
+      const abruf = teil in ABRUF ? ABRUF[teil] : teil;
+      const daten = abruf && await hole(abruf);
       if (nummer !== auftrag) return;
       setze(...ANSICHT[teil](daten));
     } catch (f) {
@@ -169,19 +174,21 @@
     return new Date(jahr, monat - 1, 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
   };
 
-  /** Laufender Monat: oben Gewinn und offene Bestellungen, darunter Etsy, Besucher und Ads. Beide Abrufe laufen unabhängig. */
+  /** Laufender Monat: "oben" mit Bestellungen und Gewinn, "ads" mit den Ads-Werten. Beide Abrufe laufen unabhängig. */
   function monatsBlock() {
-    const block = el('div');
+    const oben = el('div');
+    const ads = el('div');
     const stand = {};
     const zeichne = () => {
-      const aufgeklappt = Boolean(block.querySelector('details[open]'));
-      block.replaceChildren(...monatsansicht(stand, aufgeklappt).filter(Boolean));
+      const aufgeklappt = Boolean(oben.querySelector('details[open]'));
+      oben.replaceChildren(...monatsansicht(stand, aufgeklappt).filter(Boolean));
+      ads.replaceChildren(...adsAnsicht(stand.gewinn).filter(Boolean));
     };
     const lade = (name, teil) => hole(teil).then((d) => { stand[name] = d; }, (f) => { stand[name] = { fehler: f.message || String(f) }; }).then(zeichne);
     zeichne();
     lade('gewinn', 'gewinn');
     lade('etsy', 'etsyKennzahlen');
-    return { block, zeichne };
+    return { oben, ads, zeichne };
   }
 
   /** stand.gewinn und stand.etsy fehlen beim Laden, haben "fehler" oder die Daten samt status. */
@@ -195,23 +202,22 @@
     const fehlerkarte = (d, text) => d && d.fehler && el('div', { class: 'karte fehler' }, el('p', {}, text), el('p', { class: 'leise' }, d.fehler));
     const besuche = g && g.statistik.besuche;
     return [
+      el('h2', {}, monat ? `Etsy im ${monat}` : 'Etsy in diesem Monat'),
+      el('div', { class: 'werte wichtig' },
+        wertfeld('Bestellungen', oder(etsy, e, (d) => ganz(d.bestellungen))),
+        wertfeld('Offene Bestellungen (noch nicht versendet)', oder(etsy, e, (d) => ganz(d.offen)))),
+      fehlerkarte(etsy, 'Etsy konnte nicht geladen werden.'),
       el('div', { class: 'haupt' },
-        el('div', { class: 'spitze' },
-          el('div', {}, el('span', {}, `Gewinn diesen Monat (vorläufig)${g ? ` · ${monatsname(g.monat)}` : ''}`), el('b', {}, oder(gewinn, g, (d) => euro(d.gewinn)))),
-          el('div', {}, el('span', {}, 'Offene Bestellungen (noch nicht versendet)'), el('b', {}, oder(etsy, e, (d) => ganz(d.offen))))),
+        el('div', { class: 'spitze' }, el('span', {}, `Gewinn diesen Monat (vorläufig)${g ? ` · ${monatsname(g.monat)}` : ''}`), el('b', {}, oder(gewinn, g, (d) => euro(d.gewinn)))),
         g && gewinnDetails(g, aufgeklappt)),
       g && g.umsatzsteuer > 0 && el('p', { class: 'hinweis' }, `Nicht abgezogen: 19 % Umsatzsteuer auf Etsy-Gebühren und Ads, geschätzt ${euro(g.umsatzsteuer)} (§13b).`),
       g && g.unbekannt.length > 0 && el('p', { class: 'hinweis' }, `Nicht berücksichtigt, unbekannte Etsy-Buchungsart: ${g.unbekannt.join(', ')}.`),
       fehlerkarte(gewinn, 'Der Monatsgewinn konnte nicht berechnet werden.'),
-      fehlerkarte(etsy, 'Etsy konnte nicht geladen werden.'),
-      el('h2', {}, monat ? `Etsy im ${monat}` : 'Etsy in diesem Monat'),
-      el('div', { class: 'werte' },
-        wertfeld('Bestellungen', oder(etsy, e, (d) => ganz(d.bestellungen))),
+      el('div', { class: 'werte drei' },
         wertfeld('Einnahmen', oder(etsy, e, (d) => (d.einnahmen.length ? d.einnahmen.map((x) => geld(x.betrag, x.waehrung)).join(' + ') : euro(0)))),
         wertfeld('Besuche', oder(gewinn, g, () => (besuche === null ? 'nicht eingetragen' : ganz(besuche))), g && besuche === null),
         wertfeld('Kaufquote', g && e ? prozent(e.bestellungen, besuche) : oder(gewinn && etsy, null))),
       el('p', { class: 'leise' }, 'Einnahmen mit Versand, abzüglich Erstattungen, vor Etsy-Gebühren.'),
-      ...(g ? adsKarte(g) : []),
     ];
   }
 
@@ -233,9 +239,11 @@
       ]));
   }
 
-  /** Etsy Ads im laufenden Monat, mit denselben Zahlen wie der Gewinn ganz oben. */
-  function adsKarte(d) {
-    const { anzeigen, klicks, stand } = d.statistik;
+  /** Etsy Ads im laufenden Monat, mit denselben Zahlen wie der Gewinn weiter oben. Den Grund für fehlende Werte nennt monatsansicht. */
+  function adsAnsicht(d) {
+    if (!d) return [el('h2', {}, 'Etsy Ads'), el('p', { class: 'leise' }, 'Ads-Kosten werden geladen …')];
+    if (d.status !== 'ok') return [el('h2', {}, 'Etsy Ads'), el('p', { class: 'leise' }, 'Die Ads-Kosten sind gerade nicht abrufbar.')];
+    const { anzeigen, klicks, stand, standAds } = d.statistik;
     const kosten = d.offsiteAds === null ? d.ads : d.ads - d.offsiteAds;
     return [
       el('h2', {}, `Etsy Ads im ${monatsname(d.monat)}`),
@@ -246,70 +254,106 @@
         anzeigen !== null && klicks !== null && wertfeld('Klickrate', prozentGenau(klicks, anzeigen)),
         klicks > 0 && wertfeld('Kosten je Klick', euro(kosten / klicks))),
       d.ausBuchhaltung && el('p', { class: 'hinweis' }, 'Ads-Kosten laut Buchhaltung, evtl. unvollständig.'),
-      el('p', { class: 'leise' }, 'Der Umsatz enthält alle Verkäufe, nicht nur die durch Anzeigen. Der Gewinn ist derselbe wie ganz oben, die Ads sind darin schon abgezogen.'),
+      el('p', { class: 'leise' }, 'Der Umsatz enthält alle Verkäufe, nicht nur die durch Anzeigen. Der Gewinn ist derselbe wie oben, die Ads sind darin schon abgezogen.'),
       klicks !== null || anzeigen !== null
-        ? el('p', { class: 'leise' }, `Anzeigen und Klicks: Stand ${stand}. Die Kosten laufen täglich weiter.${d.offsiteAds > 0 ? ' Kosten je Klick ohne Offsite Ads.' : ''}`)
-        : el('p', { class: 'leise' }, 'Für Klickrate und Kosten je Klick unten bei "Besucher" Anzeigen und Klicks eintragen.'),
+        ? el('p', { class: 'leise' }, `Anzeigen und Klicks: Stand ${standAds || stand}. Die Kosten laufen täglich weiter.${d.offsiteAds > 0 ? ' Kosten je Klick ohne Offsite Ads.' : ''}`)
+        : el('p', { class: 'leise' }, 'Für Klickrate und Kosten je Klick hier Anzeigen und Klicks eintragen.'),
     ];
   }
 
-  /** Besuche je Monat: Kennzahlen, Verlauf und Eingabe. */
-  function besucherBlock(jahr, nachSpeichern) {
-    const block = el('div', {}, el('p', { class: 'leise' }, 'Besucher werden geladen …'));
-    let gewaehlt = null;
-    const zeichne = (d, text) => {
-      const offen = d.monate.filter((m) => !m.zukunft);
-      if (!offen.length) return block.replaceChildren(el('h2', {}, `Besucher ${jahr}`), el('div', { class: 'karte leise' }, `Das Jahr ${jahr} hat noch nicht begonnen.`));
-      gewaehlt = gewaehlt || offen[offen.length - 1].monat;
-      const m = d.monate[gewaehlt - 1];
-      const mitBesuchen = offen.filter((x) => x.besuche !== null);
-      const mitBeidem = mitBesuchen.filter((x) => x.bestellungen !== null);
-      const summe = (liste, feld) => liste.reduce((s, x) => s + x[feld], 0);
+  /** Aufrufe je aktivem Artikel. Lädt für sich, ohne Bilder. */
+  function aufrufeBlock() {
+    const block = el('div', {}, el('p', { class: 'leise' }, 'Artikelaufrufe werden geladen …'));
+    hole('artikelaufrufe').then((d) => {
+      if (d.status !== 'ok') return block.replaceChildren(); // Den fehlenden Schritt nennt schon der Etsy-Bereich.
+      const liste = d.artikel.map((a) => ({ titel: klartext(a.titel), aufrufe: a.aufrufe })).sort((a, b) => (b.aufrufe ?? -1) - (a.aufrufe ?? -1));
+      const bekannt = liste.filter((a) => a.aufrufe !== null);
+      block.replaceChildren(el('div', { class: 'karte aufrufe' },
+        el('div', { class: 'summe' }, el('span', {}, 'Artikelaufrufe'), el('b', {}, bekannt.length ? ganz(bekannt.reduce((s, a) => s + a.aufrufe, 0)) : '–')),
+        liste.length ? el('ul', {}, liste.map((a) => el('li', {}, el('span', { title: a.titel }, a.titel), el('b', {}, ganz(a.aufrufe))))) : el('p', { class: 'leise' }, 'Keine aktiven Artikel.'),
+        el('p', { class: 'leise' }, 'Aufrufe laut Etsy je Artikel, nicht die Besuche des Shops.')));
+    }).catch((f) => block.replaceChildren(el('div', { class: 'karte fehler' }, el('p', {}, 'Die Artikelaufrufe konnten nicht geladen werden.'), el('p', { class: 'leise' }, f.message || String(f)))));
+    return block;
+  }
 
-      const feld = (name, beschriftung, zusatz) => el('label', { class: zusatz }, beschriftung,
-        el('input', { name, inputmode: 'numeric', autocomplete: 'off', placeholder: 'nicht eingetragen', value: m[name] }));
-      const monatswahl = el('select', { onchange: () => { gewaehlt = Number(monatswahl.value); zeichne(d); } },
-        offen.map((x) => el('option', { value: x.monat }, MONATE[x.monat - 1])));
+  /** Eingabe je Monat. Schickt nur die eigenen Felder mit, alles andere im Monat bleibt gespeichert. felder: [Name, Beschriftung, Klasse] */
+  function eingabeFormular(d, { felder, stand, gespeichert }) {
+    const offen = d.monate.filter((m) => !m.zukunft);
+    let gewaehlt = offen[offen.length - 1].monat;
+    const formular = el('form', { class: 'karte' });
+    const zeichne = (text) => {
+      const m = d.monate[gewaehlt - 1];
+      const monatswahl = el('select', { onchange: () => { gewaehlt = Number(monatswahl.value); zeichne(); } },
+        offen.map((x) => el('option', { value: x.monat }, `${MONATE[x.monat - 1]} ${d.jahr}`)));
       monatswahl.value = gewaehlt;
-      const meldung = el('p', { class: 'leise', role: 'status' }, text || (m.stand ? `Zuletzt gespeichert am ${m.stand}.` : 'Werte aus deinem Etsy-Dashboard eintragen. Leer heißt: nicht eingetragen.'));
+      const eingaben = felder.map(([name]) => el('input', { name, inputmode: 'numeric', autocomplete: 'off', placeholder: 'nicht eingetragen', value: m[name] }));
+      const meldung = el('p', { class: 'leise', role: 'status' }, text || (m[stand] ? `Zuletzt gespeichert am ${m[stand]}.` : 'Werte aus deinem Etsy-Dashboard eintragen. Leer heißt: nicht eingetragen.'));
       const knopf = el('button', { class: 'knopf', type: 'submit' }, 'Speichern');
-      const formular = el('form', { class: 'karte', onsubmit: async (e) => {
+      formular.onsubmit = async (e) => {
         e.preventDefault();
-        const eingabe = Object.fromEntries(['besuche', 'anzeigen', 'klicks'].map((n) => [n, formular.elements[n].value]));
         knopf.disabled = monatswahl.disabled = true;
         meldung.textContent = 'Wird gespeichert …';
         try {
-          const neu = await server('speichern', { jahr, monat: m.monat, eingabe });
+          const neu = await server('speichern', { jahr: d.jahr, monat: m.monat, eingabe: Object.fromEntries(eingaben.map((x) => [x.name, x.value])) });
           Object.assign(m, neu);
-          nachSpeichern(`${jahr}-${String(m.monat).padStart(2, '0')}`, neu);
-          zeichne(d, 'Gespeichert.');
+          zeichne('Gespeichert.');
+          gespeichert(`${d.jahr}-${String(m.monat).padStart(2, '0')}`, neu);
         } catch (f) {
           meldung.textContent = 'Nicht gespeichert: ' + (f.message || f);
           knopf.disabled = monatswahl.disabled = false;
         }
-      } },
-      el('div', { class: 'felder' }, el('label', {}, 'Monat', monatswahl), feld('besuche', 'Besuche', 'breit'),
-        feld('anzeigen', 'Ads-Anzeigen (freiwillig)'), feld('klicks', 'Ads-Klicks (freiwillig)')), knopf, meldung);
-
-      const wert = (z) => (z === null ? 'nicht eingetragen' : ganz(z));
-      block.replaceChildren(...[
-        el('h2', {}, `Besucher ${jahr}`),
-        el('div', { class: 'kacheln' },
-          kachel(`Besuche aus ${mitBesuchen.length} von ${offen.length} Monaten`, mitBesuchen.length ? ganz(summe(mitBesuchen, 'besuche')) : '–'),
-          kachel('Kaufquote (Bestellungen je Besuch)', prozent(mitBeidem.length ? summe(mitBeidem, 'bestellungen') : null, summe(mitBeidem, 'besuche')))),
-        d.ohneMonat !== null && el('p', { class: 'hinweis' }, `Ohne Monatszuordnung: ${ganz(d.ohneMonat)} Besuche. Das ist dein früherer Jahreswert, er zählt oben nicht mit.`),
-        mitBesuchen.length > 0 && !mitBeidem.length && el('p', { class: 'hinweis' }, 'Die Bestellungen von Etsy sind gerade nicht abrufbar, deshalb fehlt die Kaufquote.'),
-        diagramm(d.monate.map((x) => ({ name: MONATE[x.monat - 1], besuche: x.besuche, zukunft: x.zukunft, monat: x })), [REIHE.besuche], null, (n) => n.slice(0, 1), {
-          ganzzahl: true,
-          text: ({ monat: x }) => (x.zukunft ? 'noch nicht begonnen'
-            : `Besuche ${wert(x.besuche)} · Bestellungen ${ganz(x.bestellungen)} · Kaufquote ${prozent(x.bestellungen, x.besuche)}`),
-        }),
-        formular,
-      ].filter(Boolean));
+      };
+      formular.replaceChildren(el('div', { class: 'felder' }, el('label', {}, 'Monat', monatswahl),
+        felder.map(([, beschriftung, zusatz], i) => el('label', { class: zusatz }, beschriftung, eingaben[i]))), knopf, meldung);
     };
-    hole('statistik').then((d) => zeichne(d)).catch((f) => block.replaceChildren(el('h2', {}, `Besucher ${jahr}`),
-      el('div', { class: 'karte fehler' }, el('p', {}, 'Die Besucherzahlen konnten nicht geladen werden.'), el('p', { class: 'leise' }, f.message || String(f)))));
-    return block;
+    zeichne();
+    return formular;
+  }
+
+  /** Besuche des gewählten Jahres und die Eingabe für Ads-Anzeigen und Ads-Klicks. Beide nutzen denselben Abruf. */
+  function statistikBloecke(jahr, nachSpeichern) {
+    const besucher = el('div', {}, el('h2', {}, `Besucher ${jahr}`), el('p', { class: 'leise' }, 'Besucher werden geladen …'));
+    const adsEingabe = el('div');
+    hole('statistik').then((d) => {
+      if (d.monate.every((m) => m.zukunft)) {
+        const text = `Das Jahr ${jahr} hat noch nicht begonnen.`;
+        adsEingabe.replaceChildren(el('div', { class: 'karte leise' }, `Anzeigen und Klicks ${jahr}: ${text}`));
+        return besucher.replaceChildren(el('h2', {}, `Besucher ${jahr}`), el('div', { class: 'karte leise' }, text));
+      }
+      const kennzahlen = el('div');
+      const zeichne = () => kennzahlen.replaceChildren(...besucherKennzahlen(d).filter(Boolean));
+      zeichne();
+      besucher.replaceChildren(el('h2', {}, `Besucher ${jahr}`), kennzahlen, eingabeFormular(d, {
+        felder: [['besuche', 'Besuche', 'breit']], stand: 'stand', gespeichert: (monat, neu) => { zeichne(); nachSpeichern(monat, neu); } }));
+      adsEingabe.replaceChildren(eingabeFormular(d, {
+        felder: [['anzeigen', 'Ads-Anzeigen (freiwillig)'], ['klicks', 'Ads-Klicks (freiwillig)']], stand: 'standAds', gespeichert: nachSpeichern }));
+    }).catch((f) => {
+      const karte = (text) => el('div', { class: 'karte fehler' }, el('p', {}, text), el('p', { class: 'leise' }, f.message || String(f)));
+      besucher.replaceChildren(el('h2', {}, `Besucher ${jahr}`), karte('Die Besucherzahlen konnten nicht geladen werden.'));
+      adsEingabe.replaceChildren(karte('Anzeigen und Klicks konnten nicht geladen werden.'));
+    });
+    return { besucher, adsEingabe };
+  }
+
+  /** Kennzahlen und Verlauf der Besuche eines Jahres. */
+  function besucherKennzahlen(d) {
+    const offen = d.monate.filter((m) => !m.zukunft);
+    const mitBesuchen = offen.filter((x) => x.besuche !== null);
+    const mitBeidem = mitBesuchen.filter((x) => x.bestellungen !== null);
+    const summe = (liste, feld) => liste.reduce((s, x) => s + x[feld], 0);
+    const wert = (z) => (z === null ? 'nicht eingetragen' : ganz(z));
+    return [
+      el('div', { class: 'kacheln' },
+        kachel(`Besuche aus ${mitBesuchen.length} von ${offen.length} Monaten`, mitBesuchen.length ? ganz(summe(mitBesuchen, 'besuche')) : '–'),
+        kachel('Kaufquote (Bestellungen je Besuch)', prozent(mitBeidem.length ? summe(mitBeidem, 'bestellungen') : null, summe(mitBeidem, 'besuche')))),
+      d.ohneMonat !== null && el('p', { class: 'hinweis' }, `Ohne Monatszuordnung: ${ganz(d.ohneMonat)} Besuche. Das ist dein früherer Jahreswert, er zählt oben nicht mit.`),
+      mitBesuchen.length > 0 && !mitBeidem.length && el('p', { class: 'hinweis' }, 'Die Bestellungen von Etsy sind gerade nicht abrufbar, deshalb fehlt die Kaufquote.'),
+      diagramm(d.monate.map((x) => ({ name: MONATE[x.monat - 1], besuche: x.besuche, zukunft: x.zukunft, monat: x })), [REIHE.besuche], null, (n) => n.slice(0, 1), {
+        ganzzahl: true,
+        text: ({ monat: x }) => (x.zukunft ? 'noch nicht begonnen'
+          : `Besuche ${wert(x.besuche)} · Bestellungen ${ganz(x.bestellungen)} · Kaufquote ${prozent(x.bestellungen, x.besuche)}`),
+      }),
+    ];
   }
 
   /** Schlüssel nur auf diesem Gerät löschen. Zweiter Tipp bestätigt. */
@@ -338,14 +382,19 @@
       ];
     },
 
-    uebersicht(d) {
+    uebersicht() {
       const monat = monatsBlock();
-      const besucher = besucherBlock(d.jahr, async (jahrMonat, werte) => {
+      const statistik = statistikBloecke(zustand.jahr, async (jahrMonat, werte) => {
         const g = await hole('gewinn').catch(() => ({}));
         if (g.monat === jahrMonat) { g.statistik = werte; monat.zeichne(); }
       });
+      return [monat.oben, aufrufeBlock(), statistik.besucher, monat.ads, statistik.adsEingabe, markenhinweis()];
+    },
+
+    einstellungen: () => [geraeteBlock()],
+
+    gesamtjahr(d) {
       return [
-        monat.block,
         el('h2', {}, `Buchhaltung ${d.jahr}`),
         el('div', { class: 'kacheln' },
           kachel(`Gewinn ${d.jahr} laut Buchhaltung`, euro(d.gewinn), ' gross'),
@@ -356,9 +405,6 @@
         d.bestellungen === null && el('p', { class: 'hinweis' }, `Die Produktübersicht enthält noch keine Bestellungen für ${d.jahr}.`),
         el('h2', {}, 'Verlauf nach Monat'),
         monatsdiagramm(d.monate, [REIHE.einnahmen, REIHE.ausgaben], REIHE.gewinn),
-        besucher,
-        geraeteBlock(),
-        markenhinweis(),
       ];
     },
 
