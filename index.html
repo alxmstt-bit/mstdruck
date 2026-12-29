@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#2a2824">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MSTDruck">
+  <title>MSTDruck</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="stylesheet" href="stil.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="marke"><strong>MSTDruck</strong><span id="titel"></span></div>
+    <select id="jahr" aria-label="Jahr wählen" hidden></select>
+    <button id="neu" type="button" aria-label="Neu laden" hidden>↻</button>
+  </header>
+  <main id="inhalt" aria-live="polite"><noscript>Diese App braucht JavaScript.</noscript></main>
+  <nav id="reiter" aria-label="Bereiche" hidden></nav>
+</body>
+</html>
