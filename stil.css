@@ -56,7 +56,6 @@ a.knopf { display: inline-flex; align-items: center; text-decoration: none; }
 .eingabe input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid #8d877c; border-radius: 10px; background: #fff; }
 
 .artikel { display: flex; gap: 12px; color: inherit; text-decoration: none; }
-.artikel img, .artikel .ohnebild { flex: none; width: 85px; height: 68px; object-fit: cover; border-radius: 8px; background: var(--linie); }
 .artikel div { min-width: 0; overflow-wrap: anywhere; }
 .artikel small { display: block; color: var(--leise); font-size: 13px; }
 
@@ -222,6 +221,27 @@ button.kachel b { display: block; }
 .bahn i { position: absolute; top: 1px; bottom: 1px; border-radius: 0 4px 4px 0; }
 .bahn i.links { border-radius: 4px 0 0 4px; }
 .bahn u { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--leise); }
+/* Produkte */
+.artikel .art { display: table; margin-bottom: 2px; padding: 1px 8px; border-radius: 8px; background: var(--text); color: #fff; font-size: 13px; }
+.abstand { margin-top: 24px; }
+.warnungen { list-style: none; margin: 0 0 12px; padding: 4px 14px; border: 1px solid var(--rot); border-radius: 12px; background: var(--flaeche); }
+.warnungen li { padding: 8px 0; }
+.warnungen li + li { border-top: 1px solid var(--linie); }
+.warnungen b { color: var(--rot); font-size: 15px; }
+.warnungen small { display: block; color: var(--leise); font-size: 13px; overflow-wrap: anywhere; }
+.zahlen b { font-size: 17px; }
+.rang ul { list-style: none; margin: 0; padding: 0; }
+ol.rang { padding: 4px 14px 4px 34px; }
+.rang li { padding: 9px 0; font-size: 14px; }
+.rang li + li { border-top: 1px solid var(--linie); }
+.rang li::marker { font-weight: 700; }
+.rang li { overflow-wrap: anywhere; }
+.rang li > span { display: block; }
+.rang li > b { display: flex; justify-content: space-between; gap: 12px; margin-top: 2px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.rang small { color: var(--leise); font-size: 13px; font-weight: 400; }
+.rang span small { display: block; }
+.rang .wenig { color: var(--leise); font-size: 13px; font-weight: 400; }
+.rang p { margin: 6px 0 0; }
 .aufrufe .summe { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .aufrufe .summe b { font-size: 24px; line-height: 1.2; }
 .aufrufe ul { list-style: none; margin: 6px 0 10px; padding: 0; }

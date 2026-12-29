@@ -15,8 +15,9 @@
     { id: 'einstellungen', titel: 'Einstellungen', kurz: 'Einstel\u00adlungen', icon: 'M3 7h9M18 7h3M3 17h3M12 17h9M12 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0' },
   ];
   const OHNE_FILTER = { monat: '', art: '', suche: '' };
+  // produktMonat: der Monat im Reiter Produkte, produktZeitraum: ob dessen Auswertungen für 'monat' oder 'jahr' gelten.
   // monat und laufend: "JJJJ-MM", der gewählte und der aktuelle Monat. jahre: aufsteigend.
-  const zustand = { reiter: 'uebersicht', jahre: [], jahr: null, monat: null, laufend: null, seite: { buchhaltung: 'gesamtjahr', produktuebersicht: 'produktblatt' }, produkt: null, filter: OHNE_FILTER };
+  const zustand = { reiter: 'uebersicht', jahre: [], jahr: null, monat: null, laufend: null, seite: { buchhaltung: 'gesamtjahr', produktuebersicht: 'produktblatt' }, produkt: null, produktMonat: null, produktZeitraum: 'monat', filter: OHNE_FILTER };
   const speicher = new Map();
   const inhalt = document.getElementById('inhalt');
   let auftrag = 0;
@@ -65,9 +66,9 @@
     if (antwort.fehler === 'Kein Zugriff') throw new KeinZugriff('Der Schlüssel wurde nicht angenommen.');
     throw new Error(antwort.fehler || 'Unbekannter Fehler');
   }
-  const OHNE_JAHR = ['produkte', 'fotoauswahl', 'artikelaufrufe', 'versand', 'bewertungen', 'belege'];
+  const OHNE_JAHR = ['produkte', 'angebote', 'fotoauswahl', 'artikelaufrufe', 'versand', 'bewertungen', 'belege'];
   // Ansichten, die anders heißen als ihr Abruf. null: Die Ansicht lädt selbst oder braucht keine Daten.
-  const ABRUF = { uebersicht: null, einstellungen: null, gesamtjahr: 'uebersicht', ausgaben: 'buchungen', produktblatt: 'diagramm', vergleich: 'diagramm', produkt: null };
+  const ABRUF = { uebersicht: null, einstellungen: null, gesamtjahr: 'uebersicht', ausgaben: 'buchungen', produktblatt: 'diagramm', vergleich: 'diagramm', produkt: null, produkte: 'artikelaufrufe' };
   /** jahrMonat ("JJJJ-MM") nur für Werte eines Monats, sonst gilt das genannte oder das gewählte Jahr. */
   async function hole(teil, jahrMonat, nurJahr) {
     const [jahr, monat] = jahrMonat ? jahrMonat.split('-').map(Number) : [nurJahr || zustand.jahr];
@@ -111,6 +112,13 @@
     // Der Monat in der Übersicht folgt dem Jahr. Hat es noch nicht begonnen, bleibt er stehen.
     if (jahr === jahrVon(zustand.laufend)) zustand.monat = zustand.laufend;
     else if (jahr < jahrVon(zustand.laufend)) zustand.monat = `${jahr}-12`;
+    if (jahr <= jahrVon(zustand.laufend)) zustand.produktMonat = jahr === jahrVon(zustand.laufend) ? vormonat(zustand.laufend) : `${jahr}-12`;
+  }
+  /** Der Monat davor, höchstens zurück bis zum Januar des ersten Jahres. */
+  function vormonat(jahrMonat) {
+    const [j, m] = jahrMonat.split('-').map(Number);
+    if (m > 1) return `${j}-${String(m - 1).padStart(2, '0')}`;
+    return j > zustand.jahre[0] ? `${j - 1}-12` : jahrMonat;
   }
   const jahrVon = (jahrMonat) => Number(jahrMonat.slice(0, 4));
   function setzeJahr(jahr) {
@@ -269,8 +277,8 @@
     };
   }
 
-  /** Überschrift "Etsy im …" mit Pfeilen. Tippen auf den Monat blendet darunter die Monatsleiste ein. */
-  function monatszeile(wechsle) {
+  /** Überschrift (titel) und Monat mit Pfeilen. Tippen auf den Monat blendet darunter die Monatsleiste ein. */
+  function monatszeile(wechsle, titel = 'Etsy im', start = zustand.monat) {
     const alle = [];
     for (let [j, m] = zustand.laufend.split('-').map(Number); j >= zustand.jahre[0]; m === 1 ? (j--, m = 12) : m--) alle.unshift(`${j}-${String(m).padStart(2, '0')}`);
     let gewaehlt;
@@ -298,9 +306,9 @@
       if (!leiste.hidden) zentriere();
     };
     const waehle = (x) => { setze(x); wechsle(x); };
-    setze(zustand.monat);
+    setze(start);
     return el('div', { class: 'monatswahl', onkeydown: (e) => { if (e.key === 'Escape' && !leiste.hidden) { oeffne(false); knopf.focus(); } } },
-      schicht, el('div', { class: 'monatszeile' }, el('h2', {}, 'Etsy im'), knopf, frueher, spaeter), leiste);
+      schicht, el('div', { class: 'monatszeile' }, el('h2', {}, titel), knopf, frueher, spaeter), leiste);
   }
 
   /** Bestellungen, Versand und Gewinn des gewählten Monats. Die Abrufe laufen unabhängig, der Versand gilt immer für heute. */
@@ -366,14 +374,15 @@
   }
 
   const datum = (tag) => tag.split('-').reverse().join('.');
+  const tageBis = (tag) => Math.round((Date.parse(tag) - Date.parse(tagesdatum())) / 864e5);
+  const balken = (anteil, farbe) => el('div', { class: 'balken', 'aria-hidden': 'true' }, anteil > 0 && el('i', { style: `width:${Math.min(100, Math.max(0, anteil * 100))}%;background:${farbe}` }));
 
   /** Offene Bestellungen mit spätestem Versanddatum, dringendste zuerst. */
   function versandKarte(offen) {
     if (!offen.length) return el('div', { class: 'karte versand' }, el('h3', {}, 'Versand fällig'), el('p', { class: 'leise' }, 'Alles versendet, keine offene Bestellung.'));
-    const tage = (tag) => Math.round((Date.parse(tag) - Date.parse(tagesdatum())) / 864e5);
     const frist = (tag) => {
       if (!tag) return ['ohne Datum', ''];
-      const t = tage(tag);
+      const t = tageBis(tag);
       if (t < 0) return [`überfällig seit ${-t === 1 ? 'gestern' : `${-t} Tagen`}`, 'rot'];
       return [t === 0 ? 'heute' : t === 1 ? 'morgen' : `in ${t} Tagen`, t < 2 ? 'bald' : ''];
     };
@@ -476,15 +485,14 @@
   }
 
   /** Neue Aufrufe je aktivem Artikel seit dem letzten Tag, den die App gespeichert hat. Lädt für sich, ohne Bilder. */
-  function aufrufeBlock() {
+  function aufrufeBlock(woanders = 'Die Gesamtaufrufe stehen im Reiter "Produkte".') {
     const block = el('div', {}, el('p', { class: 'leise' }, 'Artikelaufrufe werden geladen …'));
     hole('artikelaufrufe').then((d) => {
       if (d.status !== 'ok') return block.replaceChildren(); // Den fehlenden Schritt nennt schon der Etsy-Bereich.
       const kopf = (name, wert) => el('div', { class: 'summe' }, el('span', {}, name), el('b', {}, wert));
-      const woanders = 'Die Gesamtaufrufe stehen im Reiter "Produkte".';
       if (!d.seit) {
         return block.replaceChildren(el('div', { class: 'karte aufrufe' }, kopf('Artikelaufrufe heute', '–'),
-          el('p', { class: 'leise' }, `Der Stand von heute ist jetzt gespeichert. Ab morgen siehst du hier die neuen Aufrufe je Artikel. ${woanders}`)));
+          el('p', { class: 'leise' }, `Der Stand von heute ist jetzt gespeichert. Ab morgen siehst du hier die neuen Aufrufe je Artikel. ${woanders || ''}`)));
       }
       const gestern = new Date();
       gestern.setDate(gestern.getDate() - 1);
@@ -495,7 +503,7 @@
       block.replaceChildren(el('div', { class: 'karte aufrufe' },
         kopf(d.seit === tagesdatum(gestern) ? 'Artikelaufrufe heute' : `Neue Artikelaufrufe seit ${seit}`, plus(bekannt.length ? bekannt.reduce((s, a) => s + a.neu, 0) : null)),
         liste.length ? el('ul', {}, liste.map((a) => el('li', {}, el('span', { title: a.titel }, a.titel), el('b', {}, plus(a.neu))))) : el('p', { class: 'leise' }, 'Keine aktiven Artikel.'),
-        el('p', { class: 'leise' }, `Neu gegenüber dem Stand vom ${seit}. Etsy zählt nur einmal täglich, nicht live. Aufrufe laut Etsy je Artikel, nicht die Besuche des Shops. ${woanders}`)));
+        el('p', { class: 'leise' }, `Neu gegenüber dem Stand vom ${seit}. Etsy zählt nur einmal täglich, nicht live. Aufrufe laut Etsy je Artikel, nicht die Besuche des Shops. ${woanders || ''}`)));
     }).catch((f) => block.replaceChildren(el('div', { class: 'karte fehler' }, el('p', {}, 'Die Artikelaufrufe konnten nicht geladen werden.'), el('p', { class: 'leise' }, f.message || String(f)))));
     return block;
   }
@@ -516,17 +524,7 @@
     produkte(d) {
       const einrichtung = etsyEinrichtung(d);
       if (einrichtung) return [einrichtung, markenhinweis()];
-      return [
-        el('div', { class: 'karte aufrufe' },
-          el('div', { class: 'summe' }, el('span', {}, 'Artikelaufrufe gesamt'), el('b', {}, ganz(d.artikel.reduce((s, a) => s + (a.aufrufe || 0), 0)))),
-          el('p', { class: 'leise' }, 'Aufrufe laut Etsy je Artikel, nicht die Besuche des Shops.')),
-        el('p', { class: 'leise' }, `${d.artikel.length} aktive Artikel`),
-        ...d.artikel.map((a) => el('a', { class: 'karte artikel', href: a.link, target: '_blank', rel: 'noopener noreferrer' },
-          a.bild ? el('img', { src: a.bild, alt: '', loading: 'lazy' }) : el('span', { class: 'ohnebild' }),
-          el('div', {}, klartext(a.titel), el('small', {}, el('strong', {}, geld(a.preis, a.waehrung)), ` · ${ganz(a.anzahl)} auf Lager`),
-            el('small', {}, `${ganz(a.aufrufe)} Aufrufe · ${ganz(a.favoriten)} Favoriten`)))),
-        markenhinweis(),
-      ];
+      return [warnBlock(), aufrufeBlock(null), ...zeitraumBloecke(d.artikel), markenhinweis()];
     },
 
     uebersicht() {
@@ -613,7 +611,6 @@
       const liste = [...arten].sort((a, b) => b[1] - a[1]);
       const ausgaben = gesamt('Ausgabe'), einnahmen = gesamt('Einnahme');
       const GRENZE = 25000, HOECHSTENS = 100000;
-      const balken = (anteil, farbe) => el('div', { class: 'balken', 'aria-hidden': 'true' }, anteil > 0 && el('i', { style: `width:${Math.min(100, Math.max(0, anteil * 100))}%;background:${farbe}` }));
       return [
         el('h2', {}, 'Wofür geht das Geld drauf?'),
         liste.length ? el('div', { class: 'karte arten' },
@@ -686,6 +683,180 @@
     },
   };
 
+  // ---------- Produkte ----------
+  const ABLAUF_TAGE = 14; // Warnung, wenn ein Angebot in so vielen Tagen oder früher abläuft.
+  const QUOTE_AB = { tage: 7, aufrufe: 20 }; // Darunter sagt "Verkäufe je 100 Aufrufe" nichts aus.
+  const OHNE_ANGABE = 'Ohne Angabe';
+  const mitArt = (art, titel) => (art ? `${art} · ${titel}` : titel);
+  const verkauft = (n) => `${ganz(n)} verkauft`;
+  const summiere = (liste, feld) => liste.reduce((s, p) => s + p[feld], 0);
+
+  /** Knapper Bestand und bald ablaufende Angebote. Ohne Treffer bleibt der Platz leer. */
+  function warnBlock() {
+    const block = el('div');
+    hole('angebote').then((d) => {
+      if (d.status !== 'ok') return;
+      const warnungen = d.artikel.flatMap((a) => {
+        const titel = klartext(a.titel);
+        const tage = a.ablauf ? tageBis(a.ablauf) : Infinity;
+        return [
+          ...a.knapp.map((k) => [k.anzahl ? `Bestand knapp: noch ${ganz(k.anzahl)} auf Lager` : 'Ausverkauft', k.name ? `${klartext(k.name)} · ${titel}` : titel]),
+          ...(tage <= ABLAUF_TAGE ? [[`Angebot läuft ${tage < 1 ? 'heute' : tage === 1 ? 'morgen' : `in ${tage} Tagen`} ab (${datum(a.ablauf)})${a.verlaengert ? ', Etsy verlängert es automatisch' : ''}`, titel]] : []),
+        ];
+      });
+      if (warnungen.length) block.replaceChildren(el('ul', { class: 'warnungen' }, warnungen.map(([text, titel]) => el('li', {}, el('b', {}, text), el('small', {}, titel)))));
+    }).catch(() => block.replaceChildren(el('p', { class: 'leise' }, 'Bestand und Ablauf der Angebote konnten gerade nicht geprüft werden.')));
+    return block;
+  }
+
+  /** Monat, Jahr und darunter alles, was dem gewählten Zeitraum folgt. aktive: die aktiven Artikel. */
+  function zeitraumBloecke(aktive) {
+    const monat = el('div'), jahrtitel = el('h2'), jahr = el('div'), auswertung = el('div');
+    const schalter = el('div', { class: 'schalter', role: 'group', 'aria-label': 'Zeitraum der Auswertung' });
+    /** Füllt block, sobald die Zahlen da sind. Ist inzwischen ein anderer Zeitraum gewählt, verfällt die Antwort. */
+    const fuelleBlock = (block, zeitraum, baue) => {
+      const meiner = block.dataset.zeitraum = zeitraum;
+      block.replaceChildren(el('p', { class: 'leise' }, 'Wird geladen …'));
+      hole('produktzahlen', null, jahrVon(zeitraum)).then((d) => {
+        if (block.dataset.zeitraum !== meiner) return;
+        const einrichtung = etsyEinrichtung(d);
+        block.replaceChildren(...(einrichtung ? [einrichtung] : baue(auszug(d, zeitraum))).filter(Boolean));
+      }).catch((f) => { if (block.dataset.zeitraum === meiner) block.replaceChildren(fehlerkarte('Die Verkäufe konnten nicht geladen werden.', f)); });
+    };
+    const zeichneAuswertung = () => {
+      const wahl = [['monat', monatsname(zustand.produktMonat)], ['jahr', `Jahr ${zustand.jahr}`]];
+      schalter.replaceChildren(...wahl.map(([id, name]) => el('button', { type: 'button', 'aria-pressed': String(id === zustand.produktZeitraum), onclick: () => { zustand.produktZeitraum = id; zeichneAuswertung(); } }, name)));
+      fuelleBlock(auswertung, zustand.produktZeitraum === 'monat' ? zustand.produktMonat : String(zustand.jahr), (z) => auswertungen(z, aktive));
+    };
+    const zeichneJahr = () => {
+      jahrtitel.textContent = `Jahr ${zustand.jahr}`;
+      fuelleBlock(jahr, String(zustand.jahr), zahlenkarte);
+    };
+    const zeichneMonat = () => fuelleBlock(monat, zustand.produktMonat, zahlenkarte);
+    const zeile = monatszeile((x) => {
+      if (jahrVon(x) !== zustand.jahr) { wechsleJahr(jahrVon(x)); zeichneJahr(); }
+      zustand.produktMonat = x;
+      zeichneMonat();
+      zeichneAuswertung();
+    }, 'Monat', zustand.produktMonat);
+    zeichneMonat();
+    zeichneJahr();
+    zeichneAuswertung();
+    return [el('div', { class: 'abstand' }, zeile), monat, jahrtitel, jahr, el('h2', {}, 'Auswertung'), schalter, auswertung];
+  }
+
+  /** Alles, was zu einem Zeitraum ("JJJJ-MM" oder "JJJJ") gehört. aufrufe fehlt, wenn nichts erfasst ist. */
+  const auszug = (d, zeitraum) => ({
+    zeitraum, seit: d.aufrufe.seit, aufrufe: d.aufrufe.zeitraeume[zeitraum],
+    positionen: d.positionen.filter((p) => p.tag.startsWith(zeitraum)),
+    bestellungen: d.bestellungen.filter((tag) => tag.startsWith(zeitraum)).length,
+  });
+
+  function zahlenkarte({ aufrufe, seit, positionen, bestellungen }) {
+    const erfasst = seit ? `Aufrufe seit ${datum(seit)} erfasst` : 'Aufrufe noch nicht erfasst';
+    return [
+      el('div', { class: 'drei zahlen' }, wertfeld('Verkäufe', ganz(summiere(positionen, 'anzahl'))), wertfeld('Umsatz', euro(summiere(positionen, 'umsatz'))), wertfeld('Aufrufe', aufrufe ? ganz(aufrufe.aufrufe) : '–')),
+      el('p', { class: 'leise' }, `Verkaufte Stück aus ${bestellungen === 1 ? '1 Bestellung' : `${ganz(bestellungen)} Bestellungen`}. ${erfasst}${
+        aufrufe ? (aufrufe.erfasst < aufrufe.tage ? `, für diesen Zeitraum an ${aufrufe.erfasst} von ${aufrufe.tage} Tagen` : '') : seit ? ', für diesen Zeitraum fehlen sie' : ''}.`),
+      aufrufe && aufrufe.tageswerte && aufrufe.tageswerte.length > 0 && klappe('Aufrufe je Tag', werteliste([...aufrufe.tageswerte].reverse().map(([tag, n]) => [datum(tag), n === null ? 'fehlt' : ganz(n)])),
+        aufrufe.tageswerte.some((t) => t[1] === null) && el('p', { class: 'leise' }, 'Fehlt ein Tag, wurde an ihm oder am Vortag kein Stand gespeichert. Seine Aufrufe stecken dann in der Summe des Monats, aber nicht in dieser Liste.')),
+    ];
+  }
+
+  /** Produktliste, Varianten, Bestseller und Verkäufe je 100 Aufrufe für einen Zeitraum. */
+  function auswertungen(z, aktive) {
+    const { positionen } = z;
+    const nach = (schluessel) => {
+      const gruppen = new Map();
+      positionen.forEach((p) => {
+        const g = gruppen.get(schluessel(p)) || { anzahl: 0, umsatz: 0 };
+        gruppen.set(schluessel(p), { anzahl: g.anzahl + p.anzahl, umsatz: g.umsatz + p.umsatz, art: p.art, artikel: p.artikel, titel: p.titel });
+      });
+      return [...gruppen].map(([name, g]) => ({ ...g, name })).sort((a, b) => b.anzahl - a.anzahl || b.umsatz - a.umsatz);
+    };
+    const gesamt = summiere(positionen, 'anzahl');
+    const leer = () => el('div', { class: 'karte leise' }, 'In diesem Zeitraum gibt es keine Verkäufe.');
+    const verteilung = (titel, gruppen, farbe) => el('div', { class: 'karte arten' }, el('h3', {}, titel), el('ul', {}, gruppen.map((g) => el('li', {},
+      el('div', { class: 'zeile' }, el('span', {}, klartext(g.name)), el('span', {}, el('b', {}, `${ganz(g.anzahl)} Stück`), el('small', {}, prozent(g.anzahl, gesamt)))),
+      balken(g.anzahl / gruppen[0].anzahl, farbe)))));
+    const titelVon = (id) => { const a = aktive.find((x) => String(x.id) === String(id)); return a ? a.titel : (positionen.find((p) => String(p.artikel) === String(id)) || {}).titel; };
+    const bestseller = nach((p) => `${p.artikel || p.titel}|${p.art}`);
+    return [
+      el('h2', {}, 'Produktliste'), produktliste(positionen),
+      el('h2', {}, 'Varianten'),
+      ...(gesamt ? [verteilung('Nach Single und Duo', nach((p) => p.art || OHNE_ANGABE), 'var(--einnahmen)'), verteilung('Nach Farbe', nach((p) => p.farbe || OHNE_ANGABE), 'var(--ads)')] : [leer()]),
+      el('h2', {}, 'Bestseller'),
+      gesamt ? el('ol', { class: 'karte rang' }, bestseller.map((g) => el('li', {}, el('span', {}, mitArt(g.art, klartext(titelVon(g.artikel) || g.titel))),
+        el('b', {}, `${ganz(g.anzahl)} Stück`, el('small', {}, euro(g.umsatz)))))) : leer(),
+      el('h2', {}, 'Verkäufe je 100 Aufrufe'), quotenkarte(z, aktive, titelVon),
+      el('p', { class: 'leise' }, 'Umsatz wie in der Übersicht: mit Versand, abzüglich Erstattungen, vor Etsy-Gebühren. Enthält eine Bestellung mehrere Artikel, wird er nach Warenwert aufgeteilt. Stornierte und voll erstattete Bestellungen zählen nicht.'),
+    ];
+  }
+
+  function quotenkarte({ aufrufe }, aktive, titelVon) {
+    const werte = aufrufe ? aufrufe.artikel : {};
+    const ids = [...new Set([...aktive.map((a) => String(a.id)), ...Object.keys(werte)])].filter(titelVon);
+    if (!ids.length) return el('div', { class: 'karte leise' }, 'Keine aktiven Artikel.');
+    return el('div', { class: 'karte rang' }, el('ul', {}, ids.map((id) => {
+      const w = werte[id];
+      const reicht = w && w.tage >= QUOTE_AB.tage && w.aufrufe >= QUOTE_AB.aufrufe;
+      return el('li', {}, el('span', {}, klartext(titelVon(id)), w && el('small', {}, `${ganz(w.verkauft)} verkauft, ${ganz(w.aufrufe)} Aufrufe an ${w.tage === 1 ? '1 Tag' : `${w.tage} Tagen`}`)),
+        el('b', { class: reicht ? null : 'wenig' }, reicht ? ((w.verkauft / w.aufrufe) * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 }) : 'noch zu wenig Daten'));
+    })), el('p', { class: 'leise' }, `Zählt nur Verkäufe an Tagen, für die auch Aufrufe erfasst sind. Ein Wert erscheint ab ${QUOTE_AB.tage} Tagen und ${QUOTE_AB.aufrufe} Aufrufen.`));
+  }
+
+  /** Ein Eintrag je aktivem Artikel und Single/Duo. Preis und Bestand gelten heute, die Verkäufe im Zeitraum. */
+  function produktliste(positionen) {
+    const block = el('div', {}, el('p', { class: 'leise' }, 'Produkte werden geladen …'));
+    Promise.all([hole('angebote'), hole('produkte')]).then(([angebote, d]) => {
+      const einrichtung = etsyEinrichtung(angebote) || etsyEinrichtung(d);
+      if (einrichtung) return block.replaceChildren(einrichtung);
+      const gezeigt = new Set();
+      const fotos = [];
+      const karten = angebote.artikel.flatMap((l) => {
+        const a = d.artikel.find((x) => x.id === l.id) || {};
+        return l.eintraege.map((e) => {
+          const eigene = positionen.filter((p) => p.artikel === l.id && (p.art === e.art || (l.eintraege.length === 1 && !e.art)));
+          eigene.forEach((p) => gezeigt.add(p));
+          const platz = fotoplatz('');
+          setzeFoto(platz, e.bild || a.bild);
+          fotos.push({ platz, eintrag: e, artikel: a, titel: klartext(l.titel) });
+          const preis = geld(e.von, l.waehrung) + (e.bis > e.von ? ` bis ${geld(e.bis, l.waehrung)}` : '');
+          return el('a', { class: 'karte artikel', href: a.link, target: '_blank', rel: 'noopener noreferrer' }, platz,
+            el('div', {}, e.art && el('b', { class: 'art' }, e.art), klartext(l.titel),
+              el('small', {}, el('strong', {}, preis), ` · ${ganz(e.bestand)} auf Lager${e.geteilt ? ' (Single und Duo zusammen)' : ''}`),
+              el('small', {}, `${verkauft(summiere(eigene, 'anzahl'))} · ${euro(summiere(eigene, 'umsatz'))} Umsatz`),
+              a.id && el('small', {}, `${l.eintraege.length > 1 ? 'Ganzer Artikel: ' : ''}${ganz(a.aufrufe)} Aufrufe · ${ganz(a.favoriten)} Favoriten`)));
+        });
+      });
+      const uebrig = summiere(positionen.filter((p) => !gezeigt.has(p)), 'anzahl');
+      block.replaceChildren(...karten, !karten.length ? el('div', { class: 'karte leise' }, 'Keine aktiven Artikel.') : '',
+        uebrig ? el('p', { class: 'hinweis' }, `${uebrig === 1 ? '1 weiterer Verkauf gehört' : `${ganz(uebrig)} weitere Verkäufe gehören`} zu keinem dieser Einträge, zum Beispiel weil der Artikel nicht mehr aktiv ist oder Etsy keine Variante nennt.`) : '',
+        el('p', { class: 'leise' }, 'Preis und Bestand gelten heute, Verkäufe und Umsatz im gewählten Zeitraum. Aufrufe und Favoriten nennt Etsy nur für den ganzen Artikel, seit Beginn. Ganz ausverkaufte Angebote sind bei Etsy nicht mehr aktiv und fehlen hier.'));
+      setzeAngebotsfotos(fotos, d);
+    }).catch((f) => block.replaceChildren(fehlerkarte('Die Produktliste konnte nicht geladen werden.', f)));
+    return block;
+  }
+
+  /** Ersetzt die Bilder durch die Fotos der Produktübersicht (gewählt oder der Variante zugeordnet), wo ein Produkt eindeutig passt. */
+  async function setzeAngebotsfotos(fotos, d) {
+    const namen = await produktnamen();
+    const varianten = await holeVarianten(namen, d);
+    const zuordnung = ordneFotosZu(namen, d, varianten);
+    const festgelegt = namen.filter((n) => Object.prototype.hasOwnProperty.call(d.fotos, n) || varianten.some((v) => v.name === n));
+    const einziges = (liste) => (liste.length === 1 ? liste[0] : null);
+    fotos.forEach(({ platz, eintrag, artikel, titel }) => {
+      if (!eintrag.art) return;
+      const imTitel = new Set(woerter(titel));
+      const passend = namen.filter((n) => woerter(n).pop() === eintrag.art.toLowerCase());
+      const name = einziges(passend.filter((n) => woerter(n).slice(0, -1).every((w) => imTitel.has(w))))
+        || einziges(passend.filter((n) => zuordnung.get(n) && zuordnung.get(n).artikel === artikel.id));
+      if (!name || !festgelegt.includes(name) || !zuordnung.has(name)) return;
+      const foto = zuordnung.get(name);
+      setzeFoto(platz, foto && (foto.bild || eintrag.bild || artikel.bild));
+    });
+  }
+
   // ---------- Produktübersicht ----------
   const mitVorzeichen = (z) => (typeof z === 'number' ? (z > 0 ? '+' : z < 0 ? '−' : '') + euro(Math.abs(z)) : '–');
   const nachGewinn = (produkte) => [...produkte].sort((a, b) => (b.nachAds ?? -Infinity) - (a.nachAds ?? -Infinity) || 0);
@@ -716,6 +887,7 @@
       ...tabellen.flatMap((t) => (t.kopf[0] === 'Kennzahl' ? t.kopf.slice(1) : t.zeilen.map((z) => z.zellen && z.zellen[0])))].filter(Boolean))];
   }
 
+  const woerter = (t) => t.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   /**
    * Foto je Produkt als { artikel, id, bild, fehler }. Die gespeicherte Wahl geht vor (null heißt "Kein Foto"), dann das Bild der
    * Etsy-Variante, dann der Name: genau ein Titel enthält alle seine Wörter und passt zu keinem anderen Produkt.
@@ -728,7 +900,6 @@
       const a = artikel.find((x) => x.id === id);
       return a && (bild === null || bild === a.bildId ? erstes(a) : weitere.find((b) => b.artikel === id && b.id === bild));
     };
-    const woerter = (t) => t.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     const titel = artikel.map((a) => new Set(woerter(klartext(a.titel))));
     const treffer = namen.map((n) => titel.flatMap((t, i) => (woerter(n).every((w) => t.has(w)) ? [i] : [])));
     return new Map(namen.flatMap((n, k) => {
@@ -1099,8 +1270,10 @@
   }
 
   function uebernimm({ jahre, jahr, monat }, springe) {
+    const folgt = !zustand.laufend || zustand.produktMonat === vormonat(zustand.laufend);
     zustand.jahre = jahre;
     zustand.laufend = monat;
+    if (folgt) zustand.produktMonat = vormonat(monat); // Standard ist der letzte abgeschlossene Monat.
     jahrliste.replaceChildren(...jahre.map((j) => el('button', { type: 'button', value: j, onclick: () => waehleJahr(Number(j)) }, String(j))));
     if (springe) {
       zustand.monat = monat;
