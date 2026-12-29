@@ -264,6 +264,16 @@ label.knopf:focus-within { outline: 2px solid var(--einnahmen); outline-offset: 
 .gespeichert > div { flex: 1 1 100%; overflow-wrap: anywhere; }
 .gespeichert small { display: block; color: var(--leise); font-size: 13px; }
 .gespeichert .knopf { flex: 1; padding: 0 8px; }
+/* Einstellungen */
+.quartal .stand { margin: 2px 0 6px; font-weight: 600; font-size: 15px; }
+.quartal p { margin: 6px 0 0; }
+.quartal .haken { border-top: 1px solid var(--linie); font-weight: 600; }
+.quartal details { margin: 8px 0 0; }
+.zugriffe { display: grid; gap: 8px; margin-bottom: 12px; }
+.zugriffe .knopf { justify-content: space-between; }
+.zugriffe .knopf::after { content: "↗"; }
+.vorgaben { display: grid; gap: 12px; }
+.vorgaben p { margin: 0; }
 main p:empty { display: none; }
 .aufrufe .summe { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .aufrufe .summe b { font-size: 24px; line-height: 1.2; }

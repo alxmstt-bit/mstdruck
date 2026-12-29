@@ -18,7 +18,7 @@
   const OHNE_FILTER = { monat: '', art: '', suche: '' };
   // produktMonat: der Monat im Reiter Produkte, produktZeitraum: ob dessen Auswertungen für 'monat' oder 'jahr' gelten.
   // monat und laufend: "JJJJ-MM", der gewählte und der aktuelle Monat. jahre: aufsteigend.
-  const zustand = { reiter: 'uebersicht', jahre: [], jahr: null, monat: null, laufend: null, seite: { buchhaltung: 'gesamtjahr', produktuebersicht: 'produktblatt', kostenrechner: 'rechner' }, produkt: null, produktMonat: null, produktZeitraum: 'monat', filter: OHNE_FILTER };
+  const zustand = { reiter: 'uebersicht', jahre: [], jahr: null, monat: null, laufend: null, seite: { buchhaltung: 'gesamtjahr', produktuebersicht: 'produktblatt', kostenrechner: 'rechner' }, produkt: null, produktMonat: null, produktZeitraum: 'monat', filter: OHNE_FILTER, vorgaben: { stundensatz: null, bestandKnapp: 2, ablaufTage: 14 } };
   const speicher = new Map();
   const inhalt = document.getElementById('inhalt');
   let auftrag = 0;
@@ -67,7 +67,7 @@
     if (antwort.fehler === 'Kein Zugriff') throw new KeinZugriff('Der Schlüssel wurde nicht angenommen.');
     throw new Error(antwort.fehler || 'Unbekannter Fehler');
   }
-  const OHNE_JAHR = ['produkte', 'angebote', 'fotoauswahl', 'artikelaufrufe', 'versand', 'bewertungen', 'belege', 'saetze', 'kalkulationen'];
+  const OHNE_JAHR = ['produkte', 'angebote', 'fotoauswahl', 'artikelaufrufe', 'versand', 'bewertungen', 'belege', 'saetze', 'kalkulationen', 'steuerfristen', 'steuerwerte', 'verbindung', 'adressen'];
   // Ansichten, die anders heißen als ihr Abruf. null: Die Ansicht lädt selbst oder braucht keine Daten.
   const ABRUF = { uebersicht: null, einstellungen: null, gesamtjahr: 'uebersicht', ausgaben: 'buchungen', produktblatt: 'diagramm', vergleich: 'diagramm', produkt: null, produkte: 'artikelaufrufe', rechner: 'saetze' };
   /** jahrMonat ("JJJJ-MM") nur für Werte eines Monats, sonst gilt das genannte oder das gewählte Jahr. */
@@ -136,9 +136,12 @@
     geladenAm = tagesdatum();
     zeige();
     pruefeBelege();
+    pruefeSteuer();
     const start = await server('start', {}).catch(() => null); // Einen Fehler zeigen schon die Ansichten.
-    if (!start || !schluessel || start.monat === zustand.laufend) return;
-    uebernimm(start, zustand.monat === zustand.laufend);
+    if (!start || !schluessel) return;
+    const neueVorgaben = uebernimmVorgaben(start.vorgaben);
+    if (start.monat !== zustand.laufend) uebernimm(start, zustand.monat === zustand.laufend);
+    else if (!neueVorgaben || document.activeElement.tagName === 'INPUT') return; // Nicht mitten im Tippen neu zeichnen.
     zeige();
   }
   // Die App bleibt auf dem iPhone oft tagelang offen. Beim Zurückkehren an einem neuen Tag frisch laden.
@@ -150,6 +153,7 @@
     } else if (Date.now() - belegeGeprueft > 60000) {
       for (const name of speicher.keys()) if (name.startsWith('buchungen')) speicher.delete(name); // Sonst passt die Liste nicht zum neuen Hinweis.
       pruefeBelege();
+      pruefeSteuer();
     }
   });
 
@@ -176,6 +180,19 @@
           oeffneSeite('buchungen', { art: 'fehlt' });
         } }, el('span', {}, `${anzahl === 1 ? '1 Buchung' : `${anzahl} Buchungen`} ${j} ohne Beleg`))));
     }).catch(() => belegHinweis.replaceChildren(el('p', { class: 'leise' }, 'Fehlende Belege konnten gerade nicht geprüft werden.')));
+  }
+
+  /** Ausrufezeichen am Reiter Einstellungen, wenn eine Steuerfrist bald endet oder vorbei ist. Braucht Etsy nicht. */
+  function pruefeSteuer() {
+    speicher.delete('steuerfristen');
+    hole('steuerfristen').then(markiereSteuer).catch(() => {}); // Den Fehler zeigt der Reiter selbst.
+  }
+  function markiereSteuer({ quartale }) {
+    const knopf = navigation.querySelector('[data-id="einstellungen"]');
+    const dringend = quartale.some((q) => q.dringend);
+    knopf.classList.toggle('achtung', dringend);
+    if (dringend) knopf.setAttribute('aria-label', 'Einstellungen, Umsatzsteuer fällig');
+    else knopf.removeAttribute('aria-label');
   }
 
   /** Unterseite des gewählten Reiters öffnen, Buchungen ohne Angabe ungefiltert. */
@@ -510,6 +527,169 @@
     return block;
   }
 
+  // ---------- Einstellungen ----------
+  const quartalsname = (q) => `${q.quartal}. Quartal ${q.jahr}`;
+  /** Wie weit ein Quartal ist: [Text, Klasse]. */
+  function quartalsstand(q) {
+    if (q.laufend) return ['Läuft noch, Stand heute', ''];
+    if (q.gemeldet) return [`Gemeldet und bezahlt am ${datum(q.gemeldet)}`, 'plus'];
+    if (q.tage < 0) return ['Frist vorbei', 'minus'];
+    return [q.tage === 0 ? 'Frist endet heute' : q.tage === 1 ? 'Frist endet morgen' : `Noch ${q.tage} Tage bis zur Frist`, q.dringend ? 'minus' : ''];
+  }
+  /** Beträge eines Quartals mit den Monaten zum Vergleich mit den Etsy-Abrechnungen. */
+  const quartalsbetraege = (w) => [
+    werteliste([...w.monate.map((m) => [monatsname(m.monat), euro(m.netto)]), ['Etsy-Gebühren und Ads netto', euro(w.netto)], ['19 % Umsatzsteuer', el('b', {}, euro(w.steuer))]]),
+    w.gutschrift !== 0 && el('p', { class: 'leise' }, `Abgezogen sind ${euro(w.gutschrift)} Gutschrift von Etsy (Share & Save). Auf der Etsy-Rechnung steht der Betrag ohne diesen Abzug.`),
+    w.mitSteuer && el('p', { class: 'hinweis' }, 'Etsy hat in diesem Quartal selbst Umsatzsteuer gebucht. Bitte prüfe die Etsy-Rechnungen.'),
+    w.unbekannt.length > 0 && el('p', { class: 'hinweis' }, `Nicht berücksichtigt, unbekannte Etsy-Buchungsart: ${w.unbekannt.join(', ')}.`),
+  ];
+
+  /** Fristen und Schalter kommen ohne Etsy aus, die Beträge laden getrennt. */
+  function steuerBlock() {
+    const block = el('div');
+    let fristen = null, werte = null, meldung = '';
+    const zeichne = () => {
+      const kopf = el('h2', {}, 'Umsatzsteuer auf Etsy-Gebühren');
+      if (!fristen) return block.replaceChildren(kopf, el('p', { class: 'leise' }, 'Wird geladen …'));
+      if (fristen.fehler) return block.replaceChildren(kopf, fehlerkarte('Die Steuerfristen konnten nicht geladen werden.', fristen.fehler));
+      block.replaceChildren(...[kopf,
+        werte && werte.fehler && fehlerkarte('Die Beträge konnten nicht berechnet werden, weil Etsy nicht geantwortet hat.', werte.fehler),
+        ...fristen.quartale.map((q) => {
+          const [text, farbe] = quartalsstand(q);
+          const w = werte && !werte.fehler && werte.werte.find((x) => x.id === q.id);
+          return el('div', { class: 'karte quartal' }, el('h3', {}, quartalsname(q)), el('p', { class: 'stand ' + farbe }, text),
+            w ? quartalsbetraege(w) : el('p', { class: 'leise' }, werte ? 'Betrag gerade nicht bekannt.' : 'Betrag wird geladen …'),
+            werteliste([['Frist', datum(q.frist)]]),
+            !q.laufend && el('label', { class: 'haken' }, el('input', { type: 'checkbox', checked: Boolean(q.gemeldet), onchange: (e) => hake(q, e.target) }), 'Gemeldet und bezahlt'));
+        }),
+        el('p', { class: 'leise', role: 'status' }, meldung),
+        el('p', { class: 'leise' }, 'Reverse Charge, § 13b UStG, ohne Vorsteuerabzug. Rechenhilfe aus den Etsy-Daten, keine Steuerberatung.')].filter(Boolean));
+    };
+    async function hake(q, feld) {
+      feld.disabled = true;
+      try {
+        fristen = await server('steuerGemeldet', { quartal: q.id, gemeldet: feld.checked });
+        speicher.set('steuerfristen', Promise.resolve(fristen));
+        for (const name of speicher.keys()) if (name.startsWith('umsatzsteuer')) speicher.delete(name);
+        markiereSteuer(fristen);
+        meldung = '';
+      } catch (f) {
+        meldung = `Nicht gespeichert: ${f.message}`;
+      }
+      zeichne(); // Setzt den Haken nach einem Fehler auch wieder zurück.
+    }
+    zeichne();
+    hole('steuerfristen').then((d) => { fristen = d; }, (f) => { fristen = { fehler: f }; }).then(zeichne);
+    hole('steuerwerte').then((d) => { werte = d.status === 'ok' ? d : { fehler: 'Etsy ist nicht verbunden, siehe unten bei "Verbindung".' }; }, (f) => { werte = { fehler: f }; }).then(zeichne);
+    return block;
+  }
+
+  function verbindungsBlock() {
+    const block = el('div');
+    const setze = (...teile) => block.replaceChildren(el('h2', {}, 'Verbindung'), ...teile.filter(Boolean));
+    setze(el('p', { class: 'leise' }, 'Wird geprüft …'));
+    hole('verbindung').then(({ etsy, lauf, buchhaltung }) => {
+      const wert = (gut, text) => el('span', { class: gut ? 'plus' : 'minus' }, text);
+      const alt = lauf !== null && Date.now() - lauf > 36 * 36e5;
+      const zeit = lauf !== null && new Date(lauf).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      setze(el('div', { class: 'karte' }, werteliste([
+        ['Etsy verbunden', wert(etsy.status === 'ok', etsy.status === 'ok' ? 'ja' : etsy.status === 'fehler' ? 'nein, Fehler' : 'nein')],
+        ['Letzter täglicher Lauf', lauf === null ? 'noch keiner gemerkt' : wert(!alt, zeit)],
+        [`Buchhaltung ${buchhaltung.jahr}`, wert(buchhaltung.status === 'ok', buchhaltung.status === 'ok' ? 'erreichbar' : buchhaltung.status === 'fehlt' ? 'nicht hinterlegt' : 'nicht erreichbar')],
+      ])),
+      etsy.status === 'fehler' ? fehlerkarte('Etsy hat nicht richtig geantwortet.', etsy.text) : etsyEinrichtung(etsy),
+      alt && el('p', { class: 'hinweis' }, 'Der letzte tägliche Lauf ist älter als 36 Stunden. Bitte prüfe den Trigger bei Google (siehe Anleitung, "Produkte").'),
+      buchhaltung.status === 'fehlt' && el('p', { class: 'hinweis' }, `Für ${buchhaltung.jahr} ist in der App keine Buchhaltung hinterlegt. Sag Claude Bescheid und nenne die neue Tabelle.`),
+      buchhaltung.status === 'fehler' && fehlerkarte(`Die Buchhaltung ${buchhaltung.jahr} ist nicht erreichbar.`, buchhaltung.text));
+    }).catch((f) => setze(fehlerkarte('Die Verbindung konnte nicht geprüft werden.', f)));
+    return block;
+  }
+
+  /** Die Adressen der Tabellen kommen von der Schnittstelle, weil diese Datei öffentlich ist. */
+  function zugriffBlock() {
+    const link = (name, adresse) => el('a', { class: 'knopf hell', href: adresse, target: '_blank', rel: 'noopener noreferrer' }, name);
+    const liste = el('div', { class: 'zugriffe' });
+    const meldung = el('p', { class: 'leise' }, 'Tabellen werden geladen …');
+    const setze = (...tabellen) => liste.replaceChildren(link('Etsy Shop-Manager', 'https://www.etsy.com/your/shops/me/dashboard'), ...tabellen, link('ELSTER', 'https://www.elster.de/eportal/'));
+    setze();
+    hole('adressen').then((d) => {
+      setze(...(d.buchhaltung ? [link(`Buchhaltung ${d.jahr}`, d.buchhaltung)] : []), link('MSTDruck Produktübersicht', d.produktuebersicht));
+      meldung.textContent = d.buchhaltung ? '' : `Für ${d.jahr} ist keine Buchhaltung hinterlegt.`;
+    }).catch((f) => { meldung.textContent = `Die Links zu den Tabellen konnten nicht geladen werden: ${f.message}`; });
+    return el('div', {}, el('h2', {}, 'Schnellzugriffe'), liste, meldung);
+  }
+
+  /** Gelten auf jedem Gerät. */
+  function vorgabenBlock() {
+    const v = zustand.vorgaben;
+    const meldung = el('p', { class: 'leise', role: 'status' });
+    const eingabe = (wert, attribute) => el('input', { type: 'text', autocomplete: 'off', value: alsText(wert), ...attribute, oninput: (e) => e.target.setAttribute('aria-invalid', String(Number.isNaN(zahl(e.target.value)))) });
+    const satz = eingabe(v.stundensatz, { inputmode: 'decimal', placeholder: 'darf leer sein' });
+    const knapp = eingabe(v.bestandKnapp, { inputmode: 'numeric' });
+    const ablauf = eingabe(v.ablaufTage, { inputmode: 'numeric' });
+    const feld = (text, e) => el('label', { class: 'feld' }, el('span', {}, text), e);
+    const knopf = el('button', { class: 'knopf', type: 'submit' }, 'Speichern');
+    return el('div', {}, el('h2', {}, 'Meine Vorgaben'), el('form', { class: 'karte vorgaben', onsubmit: async (e) => {
+      e.preventDefault();
+      const werte = { stundensatz: zahl(satz.value), bestandKnapp: zahl(knapp.value), ablaufTage: zahl(ablauf.value) };
+      if (Object.values(werte).some(Number.isNaN)) { meldung.textContent = 'Nicht gespeichert: Eine Zahl ist nicht lesbar. Bitte prüfe die Felder mit rotem Rand.'; return; }
+      knopf.disabled = true;
+      meldung.textContent = 'Wird gespeichert …';
+      try {
+        uebernimmVorgaben(await server('vorgabenSpeichern', { eingabe: werte }));
+        speicher.delete('angebote'); // Den knappen Bestand bestimmt die Schnittstelle.
+        meldung.textContent = 'Gespeichert, gilt auf allen Geräten.';
+      } catch (f) {
+        meldung.textContent = `Nicht gespeichert: ${f.message}`;
+      }
+      knopf.disabled = false;
+    } },
+    feld('Stundensatz für neue Kalkulationen (€)', satz), feld('Bestand knapp ab (Stück)', knapp), feld('Warnen, wenn ein Angebot in so vielen Tagen abläuft', ablauf), knopf, meldung,
+    el('p', { class: 'leise' }, 'Gespeicherte Kalkulationen behalten ihren Stundensatz.')));
+  }
+
+  /** Übernimmt die Vorgaben der Schnittstelle. Liefert, ob sich etwas geändert hat. */
+  function uebernimmVorgaben(v) {
+    if (!v) return false;
+    const { stundensatzOffen, ...werte } = v;
+    const anders = JSON.stringify(werte) !== JSON.stringify(zustand.vorgaben);
+    zustand.vorgaben = werte;
+    if (unberuehrt) rechnung.satz = alsText(werte.stundensatz);
+    if (stundensatzOffen) uebertrageStundensatz();
+    return anders;
+  }
+  /** Einmalig: Bis Dezember 2026 merkte sich jedes Gerät den Stundensatz selbst. */
+  function uebertrageStundensatz() {
+    const alt = zahl(localStorage.getItem(STUNDENSATZ) || '');
+    if (alt === null || Number.isNaN(alt)) return;
+    zustand.vorgaben.stundensatz = alt;
+    if (unberuehrt) rechnung.satz = alsText(alt);
+    server('vorgabenSpeichern', { eingabe: { stundensatz: alt }, nurOffene: true }).then((v) => {
+      localStorage.removeItem(STUNDENSATZ);
+      uebernimmVorgaben({ ...v, stundensatzOffen: false });
+    }).catch(() => {}); // Der alte Wert bleibt auf dem Gerät, beim nächsten Start kommt ein neuer Versuch.
+  }
+
+  /** Karte auf dem Deckblatt der Buchhaltung. Bewusst nicht in Ausgaben oder Gewinn eingerechnet. */
+  function umsatzsteuerKarte(jahr) {
+    return ladeblock('umsatzsteuer', (d) => {
+      const einrichtung = etsyEinrichtung(d);
+      if (einrichtung) return [einrichtung];
+      const offen = d.quartale.filter((q) => !q.gemeldet);
+      const summe = (liste) => liste.reduce((s, q) => s + Math.round(q.steuer * 100), 0) / 100;
+      return [el('div', { class: 'karte quartal' },
+        werteliste([
+          [`Angefallen ${jahr}`, el('b', {}, d.quartale.length ? euro(summe(d.quartale)) : 'noch nichts'), '19 % auf Etsy-Gebühren und Ads netto'],
+          ['Als Betriebsausgabe gebucht', euro(d.gebucht), 'Buchungen mit "§13b" in der Beschreibung'],
+          ['Noch offen', offen.length ? euro(summe(offen)) : 'nichts', offen.map((q) => quartalsname(q) + (q.laufend ? ' (läuft noch)' : q.tage < 0 ? ' (Frist vorbei)' : '')).join(', ')],
+        ]),
+        d.quartale.map((q) => klappe(`${quartalsname(q)}: ${euro(q.steuer)}`, el('p', { class: 'stand ' + quartalsstand(q)[1] }, quartalsstand(q)[0]), ...quartalsbetraege(q))),
+        el('p', { class: 'leise' }, 'Kein Vorsteuerabzug: Die 19 % sind in voller Höhe Kosten. Betriebsausgabe im Jahr der Zahlung.'),
+        el('p', { class: 'leise' }, 'Hier nur zur Übersicht, nicht zu Ausgaben oder Gewinn addiert. Gebuchte Beträge stecken dort schon drin.'),
+        el('p', { class: 'leise' }, 'Rechenhilfe aus den Etsy-Daten, keine Steuerberatung. Abhaken im Reiter "Einstellungen".'))];
+    });
+  }
+
   /** Schlüssel nur auf diesem Gerät löschen. Zweiter Tipp bestätigt. */
   function geraeteBlock() {
     let sicher = false;
@@ -541,7 +721,7 @@
       return [zeile, monat.block, vergleich.block, bewertungsBlock(), aufrufeBlock(), markenhinweis()];
     },
 
-    einstellungen: () => [geraeteBlock()],
+    einstellungen: () => [steuerBlock(), verbindungsBlock(), zugriffBlock(), vorgabenBlock(), geraeteBlock()],
 
     gesamtjahr(d) {
       return [
@@ -555,6 +735,7 @@
         d.bestellungen === null && el('p', { class: 'hinweis' }, `Die Produktübersicht enthält noch keine Bestellungen für ${d.jahr}.`),
         el('h2', {}, 'Verlauf nach Monat'),
         monatsdiagramm(d.monate, [REIHE.einnahmen, REIHE.ausgaben], REIHE.gewinn),
+        el('h2', {}, 'Umsatzsteuer auf Etsy-Gebühren (§ 13b)'), umsatzsteuerKarte(d.jahr),
       ];
     },
 
@@ -688,7 +869,6 @@
   };
 
   // ---------- Produkte ----------
-  const ABLAUF_TAGE = 14; // Warnung, wenn ein Angebot in so vielen Tagen oder früher abläuft.
   const QUOTE_AB = { tage: 7, aufrufe: 20 }; // Darunter sagt "Verkäufe je 100 Aufrufe" nichts aus.
   const OHNE_ANGABE = 'Ohne Angabe';
   const mitArt = (art, titel) => (art ? `${art} · ${titel}` : titel);
@@ -705,7 +885,7 @@
         const tage = a.ablauf ? tageBis(a.ablauf) : Infinity;
         return [
           ...a.knapp.map((k) => [k.anzahl ? `Bestand knapp: noch ${ganz(k.anzahl)} auf Lager` : 'Ausverkauft', k.name ? `${klartext(k.name)} · ${titel}` : titel]),
-          ...(tage <= ABLAUF_TAGE ? [[`Angebot läuft ${tage < 1 ? 'heute' : tage === 1 ? 'morgen' : `in ${tage} Tagen`} ab (${datum(a.ablauf)})${a.verlaengert ? ', Etsy verlängert es automatisch' : ''}`, titel]] : []),
+          ...(tage <= zustand.vorgaben.ablaufTage ? [[`Angebot läuft ${tage < 1 ? 'heute' : tage === 1 ? 'morgen' : `in ${tage} Tagen`} ab (${datum(a.ablauf)})${a.verlaengert ? ', Etsy verlängert es automatisch' : ''}`, titel]] : []),
         ];
       });
       if (warnungen.length) block.replaceChildren(el('ul', { class: 'warnungen' }, warnungen.map(([text, titel]) => el('li', {}, el('b', {}, text), el('small', {}, titel)))));
@@ -1177,12 +1357,10 @@
   }
 
   // ---------- Kalkulation ----------
-  const STUNDENSATZ = 'mstdruck_stundensatz';
+  const STUNDENSATZ = 'mstdruck_stundensatz'; // Nur noch für die einmalige Übernahme in die Vorgaben.
   const neuesTeil = () => ({ name: '', material: 'PLA', sorte: '', preisKg: '', menge: '', einheit: 'g', std: '', min: '' });
-  const neueRechnung = () => ({ id: null, name: '', art: 'etsy', versand: true, teile: [neuesTeil()], stueck: '1', arbeit: '', satz: localStorage.getItem(STUNDENSATZ) || '', weg: 'preis', preis: '', wunsch: '', porto: '' });
-  // Die Eingaben bleiben beim Wechsel der Reiter stehen. Zahlen stehen hier so, wie sie getippt wurden.
-  let rechnung = neueRechnung();
-  let ungespeichert = false;
+  const neueRechnung = () => ({ id: null, name: '', art: 'etsy', versand: true, teile: [neuesTeil()], stueck: '1', arbeit: '', satz: alsText(zustand.vorgaben.stundensatz), weg: 'preis', preis: '', wunsch: '', porto: '' });
+  // Die Eingaben (rechnung) bleiben beim Wechsel der Reiter stehen. Zahlen stehen dort so, wie sie getippt wurden.
 
   /** Getippte Zahl. Leer ist null, Unlesbares NaN. "1.234" ohne Komma ist mehrdeutig und gilt deshalb als unlesbar. */
   function zahl(text) {
@@ -1192,6 +1370,9 @@
     return /^\d+(\.\d{1,2})?$/.test(t) ? Number(t) : NaN;
   }
   const alsText = (z) => (z === null || z === undefined ? '' : z.toLocaleString('de-DE', { useGrouping: false, maximumFractionDigits: 4 }));
+  let rechnung = neueRechnung();
+  let ungespeichert = false;
+  let unberuehrt = true; // Solange nichts eingegeben oder geöffnet ist, folgt der Stundensatz den Vorgaben.
 
   /**
    * Rechnet wie das Blatt "2 Kalkulation", dazu Arbeitszeit, Stückzahl und der Weg vom Wunschgewinn zum Preis.
@@ -1300,11 +1481,10 @@
     const ausgabe = el('div'), teile = el('div'), etsyFelder = el('div'), wegFelder = el('div'), speicherblock = el('div');
     const meldung = el('p', { class: 'leise', role: 'status' });
     const rechne = () => ausgabe.replaceChildren(...ergebnis(r, saetze).filter(Boolean));
-    const geaendert = () => { ungespeichert = true; rechne(); };
+    const geaendert = () => { ungespeichert = true; unberuehrt = false; rechne(); };
     const eingabe = (ziel, name, attribute = {}) => el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', value: ziel[name], ...attribute, oninput: (e) => {
       ziel[name] = e.target.value;
       if (e.target.inputMode === 'decimal') e.target.setAttribute('aria-invalid', String(Number.isNaN(zahl(ziel[name]))));
-      if (name === 'satz' && !Number.isNaN(zahl(r.satz))) localStorage.setItem(STUNDENSATZ, r.satz.trim());
       geaendert();
     } });
     const feld = (text, ...inhalt) => el('label', { class: 'feld' }, el('span', {}, text), inhalt);
@@ -1361,7 +1541,7 @@
       }
     } });
 
-    const leeren = () => { rechnung = neueRechnung(); ungespeichert = false; zeige(); };
+    const leeren = () => { rechnung = neueRechnung(); ungespeichert = false; unberuehrt = true; zeige(); };
     zeichneEtsy();
     zeichneWeg();
     zeichneTeile();
@@ -1431,6 +1611,7 @@
       rechnung = { ...neueRechnung(), name: k.name, art: k.art, versand: k.versand, weg: k.weg, stueck: alsText(k.stueck), arbeit: alsText(k.arbeit), satz: alsText(k.satz), preis: alsText(k.preis), wunsch: alsText(k.wunsch), porto: alsText(k.porto),
         teile: k.teile.map((t) => ({ ...t, preisKg: alsText(t.preisKg), menge: alsText(t.menge), std: alsText(t.std), min: alsText(t.min) })) };
       ungespeichert = false;
+      unberuehrt = false;
       zeige();
     };
     const zeichne = () => liste.replaceChildren(...(alle.length ? alle.map((k) => el('div', { class: 'karte gespeichert' },
@@ -1663,10 +1844,12 @@
 
   function starte(start) {
     geladenAm = tagesdatum();
+    uebernimmVorgaben(start.vorgaben);
     uebernimm(start, true);
     bedienung(true);
     zeige();
     pruefeBelege();
+    pruefeSteuer();
   }
 
   function zeigeAnmeldung(text) {
