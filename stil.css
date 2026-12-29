@@ -268,7 +268,6 @@ label.knopf:focus-within { outline: 2px solid var(--einnahmen); outline-offset: 
 /* Einstellungen */
 .quartal .stand { margin: 2px 0 6px; font-weight: 600; font-size: 15px; }
 .quartal p { margin: 6px 0 0; }
-.quartal .haken { border-top: 1px solid var(--linie); font-weight: 600; }
 .quartal details { margin: 8px 0 0; }
 .zugriffe { display: grid; gap: 8px; margin-bottom: 12px; }
 .zugriffe .knopf { justify-content: space-between; }

@@ -67,7 +67,7 @@
     if (antwort.fehler === 'Kein Zugriff') throw new KeinZugriff('Der Schlüssel wurde nicht angenommen.');
     throw new Error(antwort.fehler || 'Unbekannter Fehler');
   }
-  const OHNE_JAHR = ['produkte', 'angebote', 'fotoauswahl', 'artikelaufrufe', 'versand', 'bewertungen', 'belege', 'saetze', 'kalkulationen', 'steuerfristen', 'steuerwerte', 'verbindung', 'adressen'];
+  const OHNE_JAHR = ['produkte', 'angebote', 'fotoauswahl', 'artikelaufrufe', 'versand', 'bewertungen', 'belege', 'saetze', 'kalkulationen', 'steuer', 'verbindung', 'adressen'];
   // Ansichten, die anders heißen als ihr Abruf. null: Die Ansicht lädt selbst oder braucht keine Daten.
   const ABRUF = { uebersicht: null, einstellungen: null, gesamtjahr: 'uebersicht', ausgaben: 'buchungen', produktblatt: 'diagramm', vergleich: 'diagramm', produkt: null, produkte: 'artikelaufrufe', rechner: 'saetze' };
   /** jahrMonat ("JJJJ-MM") nur für Werte eines Monats, sonst gilt das genannte oder das gewählte Jahr. */
@@ -182,17 +182,16 @@
     }).catch(() => belegHinweis.replaceChildren(el('p', { class: 'leise' }, 'Fehlende Belege konnten gerade nicht geprüft werden.')));
   }
 
-  /** Ausrufezeichen am Reiter Einstellungen, wenn eine Steuerfrist bald endet oder vorbei ist. Braucht Etsy nicht. */
+  /** Ausrufezeichen am Reiter Einstellungen, wenn eine Steuerfrist bald endet oder vorbei ist. */
   function pruefeSteuer() {
-    speicher.delete('steuerfristen');
-    hole('steuerfristen').then(markiereSteuer).catch(() => {}); // Den Fehler zeigt der Reiter selbst.
-  }
-  function markiereSteuer({ quartale }) {
+    for (const name of speicher.keys()) if (name === 'steuer' || name.startsWith('umsatzsteuer')) speicher.delete(name);
     const knopf = navigation.querySelector('[data-id="einstellungen"]');
-    const dringend = quartale.some((q) => q.dringend);
-    knopf.classList.toggle('achtung', dringend);
-    if (dringend) knopf.setAttribute('aria-label', 'Einstellungen, Umsatzsteuer fällig');
-    else knopf.removeAttribute('aria-label');
+    hole('steuer').then(({ quartale }) => {
+      const dringend = quartale.some((q) => q.dringend);
+      knopf.classList.toggle('achtung', dringend);
+      if (dringend) knopf.setAttribute('aria-label', 'Einstellungen, Umsatzsteuer fällig');
+      else knopf.removeAttribute('aria-label');
+    }).catch(() => {}); // Den Fehler zeigt der Reiter selbst.
   }
 
   /** Unterseite des gewählten Reiters öffnen, Buchungen ohne Angabe ungefiltert. */
@@ -529,58 +528,31 @@
 
   // ---------- Einstellungen ----------
   const quartalsname = (q) => `${q.quartal}. Quartal ${q.jahr}`;
-  /** Wie weit ein Quartal ist: [Text, Klasse]. */
+  /** Wie weit ein Quartal laut Blatt ist: [Text, Klasse]. Erledigt ist es, wenn dort "Noch offen" 0 ist. */
   function quartalsstand(q) {
-    if (q.laufend) return ['Läuft noch, Stand heute', ''];
-    if (q.gemeldet) return [`Gemeldet und bezahlt am ${datum(q.gemeldet)}`, 'plus'];
+    if (q.laufend) return ['Läuft noch', ''];
+    if (q.offen <= 0) return q.netto === 0 ? ['Keine Etsy-Gebühren im Blatt', ''] : ['Erledigt', 'plus'];
     if (q.tage < 0) return ['Frist vorbei', 'minus'];
     return [q.tage === 0 ? 'Frist endet heute' : q.tage === 1 ? 'Frist endet morgen' : `Noch ${q.tage} Tage bis zur Frist`, q.dringend ? 'minus' : ''];
   }
-  /** Beträge eines Quartals mit den Monaten zum Vergleich mit den Etsy-Abrechnungen. */
-  const quartalsbetraege = (w) => [
-    werteliste([...w.monate.map((m) => [monatsname(m.monat), euro(m.netto)]), ['Etsy-Gebühren und Ads netto', euro(w.netto)], ['19 % Umsatzsteuer', el('b', {}, euro(w.steuer))]]),
-    w.gutschrift !== 0 && el('p', { class: 'leise' }, `Abgezogen sind ${euro(w.gutschrift)} Gutschrift von Etsy (Share & Save). Auf der Etsy-Rechnung steht der Betrag ohne diesen Abzug.`),
-    w.mitSteuer && el('p', { class: 'hinweis' }, 'Etsy hat in diesem Quartal selbst Umsatzsteuer gebucht. Bitte prüfe die Etsy-Rechnungen.'),
-    w.unbekannt.length > 0 && el('p', { class: 'hinweis' }, `Nicht berücksichtigt, unbekannte Etsy-Buchungsart: ${w.unbekannt.join(', ')}.`),
+  /** Stand und Werte eines Quartals, so wie sie im Blatt stehen. */
+  const quartalswerte = (q) => [
+    el('p', { class: 'stand ' + quartalsstand(q)[1] }, quartalsstand(q)[0]),
+    werteliste([['Etsy-Gebühren und Ads netto', euro(q.netto)], ['Abzuführende USt (19 %)', el('b', {}, euro(q.steuer))], ['Frist', datum(q.frist)],
+      ...(q.bezahltAm ? [['Gemeldet und bezahlt am', datum(q.bezahltAm)]] : []), ...(q.bezahlt === null ? [] : [['Bezahlter Betrag', euro(q.bezahlt)]]),
+      ['Noch offen', euro(q.offen)]]),
   ];
 
-  /** Fristen und Schalter kommen ohne Etsy aus, die Beträge laden getrennt. */
   function steuerBlock() {
     const block = el('div');
-    let fristen = null, werte = null, meldung = '';
-    const zeichne = () => {
-      const kopf = el('h2', {}, 'Umsatzsteuer auf Etsy-Gebühren');
-      if (!fristen) return block.replaceChildren(kopf, el('p', { class: 'leise' }, 'Wird geladen …'));
-      if (fristen.fehler) return block.replaceChildren(kopf, fehlerkarte('Die Steuerfristen konnten nicht geladen werden.', fristen.fehler));
-      block.replaceChildren(...[kopf,
-        werte && werte.fehler && fehlerkarte('Die Beträge konnten nicht berechnet werden, weil Etsy nicht geantwortet hat.', werte.fehler),
-        ...fristen.quartale.map((q) => {
-          const [text, farbe] = quartalsstand(q);
-          const w = werte && !werte.fehler && werte.werte.find((x) => x.id === q.id);
-          return el('div', { class: 'karte quartal' }, el('h3', {}, quartalsname(q)), el('p', { class: 'stand ' + farbe }, text),
-            w ? quartalsbetraege(w) : el('p', { class: 'leise' }, werte ? 'Betrag gerade nicht bekannt.' : 'Betrag wird geladen …'),
-            werteliste([['Frist', datum(q.frist)]]),
-            !q.laufend && el('label', { class: 'haken' }, el('input', { type: 'checkbox', checked: Boolean(q.gemeldet), onchange: (e) => hake(q, e.target) }), 'Gemeldet und bezahlt'));
-        }),
-        el('p', { class: 'leise', role: 'status' }, meldung),
-        el('p', { class: 'leise' }, 'Reverse Charge, § 13b UStG, ohne Vorsteuerabzug. Rechenhilfe aus den Etsy-Daten, keine Steuerberatung.')].filter(Boolean));
-    };
-    async function hake(q, feld) {
-      feld.disabled = true;
-      try {
-        fristen = await server('steuerGemeldet', { quartal: q.id, gemeldet: feld.checked });
-        speicher.set('steuerfristen', Promise.resolve(fristen));
-        for (const name of speicher.keys()) if (name.startsWith('umsatzsteuer')) speicher.delete(name);
-        markiereSteuer(fristen);
-        meldung = '';
-      } catch (f) {
-        meldung = `Nicht gespeichert: ${f.message}`;
-      }
-      zeichne(); // Setzt den Haken nach einem Fehler auch wieder zurück.
-    }
-    zeichne();
-    hole('steuerfristen').then((d) => { fristen = d; }, (f) => { fristen = { fehler: f }; }).then(zeichne);
-    hole('steuerwerte').then((d) => { werte = d.status === 'ok' ? d : { fehler: 'Etsy ist nicht verbunden, siehe unten bei "Verbindung".' }; }, (f) => { werte = { fehler: f }; }).then(zeichne);
+    const setze = (...teile) => block.replaceChildren(el('h2', {}, 'Umsatzsteuer auf Etsy-Gebühren'), ...teile);
+    setze(el('p', { class: 'leise' }, 'Wird geladen …'));
+    hole('steuer').then(({ quartale, fehler }) => setze(
+      ...fehler.map((f) => fehlerkarte('Die Umsatzsteuer konnte nicht vollständig gelesen werden.', f)),
+      ...quartale.map((q) => el('div', { class: 'karte quartal' }, el('h3', {}, quartalsname(q)), quartalswerte(q))),
+      el('p', { class: 'leise' }, 'Aus deiner Buchhaltung, Blatt "Umsatzsteuer §13b". Datum und Betrag trägst du dort ein, danach im Menü auf ↻ tippen.'),
+      el('p', { class: 'leise' }, 'Rechenhilfe aus den Etsy-Daten, keine Steuerberatung.'),
+    )).catch((f) => setze(fehlerkarte('Die Umsatzsteuer konnte nicht geladen werden.', f)));
     return block;
   }
 
@@ -673,20 +645,18 @@
   /** Karte auf dem Deckblatt der Buchhaltung. Bewusst nicht in Ausgaben oder Gewinn eingerechnet. */
   function umsatzsteuerKarte(jahr) {
     return ladeblock('umsatzsteuer', (d) => {
-      const einrichtung = etsyEinrichtung(d);
-      if (einrichtung) return [einrichtung];
-      const offen = d.quartale.filter((q) => !q.gemeldet);
-      const summe = (liste) => liste.reduce((s, q) => s + Math.round(q.steuer * 100), 0) / 100;
+      const offen = d.quartale.filter((q) => q.offen > 0);
+      const summe = (liste, feld) => liste.reduce((s, q) => s + Math.round(q[feld] * 100), 0) / 100;
       return [el('div', { class: 'karte quartal' },
         werteliste([
-          [`Angefallen ${jahr}`, el('b', {}, d.quartale.length ? euro(summe(d.quartale)) : 'noch nichts'), '19 % auf Etsy-Gebühren und Ads netto'],
+          [`Angefallen ${jahr}`, el('b', {}, d.quartale.length ? euro(summe(d.quartale, 'steuer')) : 'noch nichts'), '19 % auf Etsy-Gebühren und Ads netto'],
           ['Als Betriebsausgabe gebucht', euro(d.gebucht), 'Buchungen mit "§13b" in der Beschreibung'],
-          ['Noch offen', offen.length ? euro(summe(offen)) : 'nichts', offen.map((q) => quartalsname(q) + (q.laufend ? ' (läuft noch)' : q.tage < 0 ? ' (Frist vorbei)' : '')).join(', ')],
+          ['Noch offen', offen.length ? euro(summe(offen, 'offen')) : 'nichts', offen.map((q) => quartalsname(q) + (q.laufend ? ' (läuft noch)' : q.tage < 0 ? ' (Frist vorbei)' : '')).join(', ')],
         ]),
-        d.quartale.map((q) => klappe(`${quartalsname(q)}: ${euro(q.steuer)}`, el('p', { class: 'stand ' + quartalsstand(q)[1] }, quartalsstand(q)[0]), ...quartalsbetraege(q))),
+        d.quartale.map((q) => klappe(`${quartalsname(q)}: ${euro(q.steuer)}`, ...quartalswerte(q))),
         el('p', { class: 'leise' }, 'Kein Vorsteuerabzug: Die 19 % sind in voller Höhe Kosten. Betriebsausgabe im Jahr der Zahlung.'),
         el('p', { class: 'leise' }, 'Hier nur zur Übersicht, nicht zu Ausgaben oder Gewinn addiert. Gebuchte Beträge stecken dort schon drin.'),
-        el('p', { class: 'leise' }, 'Rechenhilfe aus den Etsy-Daten, keine Steuerberatung. Abhaken im Reiter "Einstellungen".'))];
+        el('p', { class: 'leise' }, 'Rechenhilfe aus den Etsy-Daten, keine Steuerberatung. Quelle: Blatt "Umsatzsteuer §13b".'))];
     });
   }
 
